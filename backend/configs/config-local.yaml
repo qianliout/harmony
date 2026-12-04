@@ -4,7 +4,11 @@ server:
   mode: "debug"
 
 database:
-  path: "data/harmony.db"
+  host: "127.0.0.1"
+  port: 3306
+  user: "root"
+  password: "root"
+  name: "harmony"
 
 storage:
   uploadDir: "data/uploads"
@@ -19,7 +23,3 @@ recognize:
   temperature: 0
   highResolution: true
   dailyLimit: 100
-
-backup:
-  dir: "data/backups"
-  keepDays: 7

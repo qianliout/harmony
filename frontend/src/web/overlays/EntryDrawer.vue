@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 记一笔 / 编辑记录：方向、亲友、礼簿或事情、金额、日期、备注六项。
-// 收必须选礼簿；送不挂礼簿，只填事情。亲友可从候选里选，也可直接输入新姓名（同名不同人用备注区分）。
+// 收必须选礼簿；送不挂礼簿，只填事情。亲友可从候选里选，也可直接输入新姓名（同名请把姓名写具体）。
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 
 import { fetchBooks } from '@/api/book'
@@ -275,7 +275,9 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <span v-if="form.personId" class="web-field__hint">已选：{{ form.personLabel }}</span>
-          <span v-else-if="isNewPerson" class="web-field__hint">没有选中已有亲友，保存时按姓名匹配，找不到就新建。</span>
+          <span v-else-if="isNewPerson" class="web-field__hint">
+            未选已有亲友时按姓名匹配；找不到就新建。同名不同人请写具体，如「刘强.龙凤」。同一礼簿不能重复登记同一人。
+          </span>
         </div>
 
         <div v-if="isNewPerson && !recordId" class="web-field">
@@ -285,7 +287,7 @@ onBeforeUnmount(() => {
             v-model="form.personRemark"
             class="web-input"
             maxlength="32"
-            placeholder="选填；同名的不同人用备注区分，如 村东"
+            placeholder="选填，如 表叔；不用于区分同名"
           />
         </div>
 

@@ -1,6 +1,7 @@
 package test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -38,6 +39,29 @@ func TestRecordCreateByNameReusesOrCreatesPerson(t *testing.T) {
 	created := h.createRecord(&record.CreateRecordParam{PersonName: "王五", PersonRemark: "表叔", BookID: bookID, Direction: "in", AmountCent: 100})
 	assert.NotEqual(t, existingID, created.PersonID)
 	assert.Equal(t, "王五 · 表叔", created.PersonDisplayName)
+}
+
+func TestRecordRejectsDuplicatePersonInSameBook(t *testing.T) {
+	h := newHarness(t)
+	personID := h.createPerson("张三", "")
+	bookID := h.createBook("人情礼本", "")
+	h.createRecord(&record.CreateRecordParam{PersonID: personID, BookID: bookID, Direction: "in", AmountCent: 100})
+
+	param := &record.CreateRecordParam{
+		OwnerID: consts.LocalOwnerID, PersonID: personID, BookID: bookID,
+		Direction: "in", AmountCent: 200, OccurredOn: "2011-10-02",
+	}
+	param = param.Serialize()
+	require.NoError(t, param.Check())
+	_, err := h.recordSrv.CreateRecord(h.ctx, param)
+	requireCode(t, err, 409, consts.ReasonDuplicateBookPerson)
+
+	otherBook := h.createBook("另一本", "")
+	ok := h.createRecord(&record.CreateRecordParam{PersonID: personID, BookID: otherBook, Direction: "in", AmountCent: 200})
+	assert.Equal(t, otherBook, ok.BookID)
+
+	out := h.createRecord(&record.CreateRecordParam{PersonID: personID, Direction: "out", AmountCent: 50, Matter: "随礼"})
+	assert.Equal(t, int64(0), out.BookID)
 }
 
 func TestRecordCreateErrors(t *testing.T) {
@@ -124,6 +148,45 @@ func TestRecordSearchAndSummary(t *testing.T) {
 			assert.Equal(t, tc.wantOut, summary.OutCent)
 		})
 	}
+}
+
+func TestRecordExportCSV(t *testing.T) {
+	h := newHarness(t)
+	personID := h.createPerson("张三", "村东")
+	bookID := h.createBook("人情礼本", "")
+	h.createRecord(&record.CreateRecordParam{
+		PersonID: personID, BookID: bookID, Direction: "in", AmountCent: 50123,
+		Note: "礼金", OccurredOn: "2011-08-20",
+	})
+	h.createRecord(&record.CreateRecordParam{
+		PersonID: personID, Direction: "out", AmountCent: 20000,
+		Matter: "升学酒", OccurredOn: "2011-10-01",
+	})
+
+	all, err := h.recordSrv.ExportRecordCSV(h.ctx, &record.SearchRecordParam{OwnerID: consts.LocalOwnerID})
+	require.NoError(t, err)
+	text := string(all)
+	assert.True(t, strings.HasPrefix(text, "\ufeff"), "UTF-8 BOM")
+	assert.Contains(t, text, "记录ID,日期,方向,亲友姓名,亲友备注,礼簿,事情,金额(元),备注,创建时间,更新时间")
+	assert.Contains(t, text, "收")
+	assert.Contains(t, text, "送")
+	assert.Contains(t, text, "张三")
+	assert.Contains(t, text, "村东")
+	assert.Contains(t, text, "人情礼本")
+	assert.Contains(t, text, "升学酒")
+	assert.Contains(t, text, "501.23")
+	assert.Contains(t, text, "200.00")
+	assert.Contains(t, text, "礼金")
+
+	byBook, err := h.recordSrv.ExportRecordCSV(h.ctx, &record.SearchRecordParam{OwnerID: consts.LocalOwnerID, BookID: bookID})
+	require.NoError(t, err)
+	assert.Contains(t, string(byBook), "人情礼本")
+	assert.NotContains(t, string(byBook), "升学酒")
+
+	byPerson, err := h.recordSrv.ExportRecordCSV(h.ctx, &record.SearchRecordParam{OwnerID: consts.LocalOwnerID, PersonID: personID, Direction: "out"})
+	require.NoError(t, err)
+	assert.Contains(t, string(byPerson), "升学酒")
+	assert.NotContains(t, string(byPerson), "人情礼本")
 }
 
 func TestRecordSearchOrdersByDateDesc(t *testing.T) {

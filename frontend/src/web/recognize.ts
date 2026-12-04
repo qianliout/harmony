@@ -34,11 +34,10 @@ export function toReviewRows(items: RecognizeItem[]): ReviewRow[] {
   }))
 }
 
-/** 有同名亲友却没选、又没填备注区分时，写入会被后端判为歧义或重名。 */
+/** 姓名为空时阻止写入；同名不同人应把姓名写具体，备注仅补充。 */
 export function rowProblem(row: ReviewRow): string {
   if (!row.name.trim()) return '缺姓名'
-  const needChoice = row.candidates.length > 1 && !row.personChoice && !row.remark.trim()
-  if (needChoice) return '同名多位，请选择或填备注'
+  if (row.candidates.length > 1 && !row.personChoice) return '同名多位，请选择或把姓名写具体'
   return ''
 }
 

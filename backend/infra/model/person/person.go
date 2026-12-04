@@ -14,7 +14,7 @@ import (
 	"harmony/infra/utils"
 )
 
-// UniqueID: not generated because 姓名与备注的唯一性由 uk_person_owner_name_remark 约束，且两者都允许修改。
+// UniqueID: not generated because 姓名唯一性由 uk_person_owner_name 约束，且姓名允许修改。
 type Person struct {
 	ID int64 `gorm:"primaryKey;column:id" json:"id"`
 

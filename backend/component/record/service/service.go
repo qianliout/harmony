@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 
 	bookstore "harmony/component/book/store"
 	personservice "harmony/component/person/service"
@@ -10,6 +11,7 @@ import (
 	"harmony/infra/consts"
 	"harmony/infra/logger"
 	"harmony/infra/model/book"
+	modelfilter "harmony/infra/model/filter"
 	"harmony/infra/model/person"
 	"harmony/infra/model/record"
 	"harmony/infra/response"
@@ -124,6 +126,11 @@ func (s *RecordSrv) CreateRecord(ctx context.Context, param *record.CreateRecord
 		}
 		personID = created.ID
 	}
+	if param.Direction == consts.DirectionIn {
+		if err := s.checkBookPersonUnique(ctx, param.OwnerID, param.BookID, personID, 0); err != nil {
+			return nil, err
+		}
+	}
 
 	row := &record.Record{
 		OwnerID:    param.OwnerID,
@@ -159,6 +166,9 @@ func (s *RecordSrv) UpdateRecord(ctx context.Context, param *record.UpdateRecord
 	}
 	if param.Direction == consts.DirectionIn {
 		if err := s.checkBook(ctx, param.OwnerID, param.BookID); err != nil {
+			return nil, err
+		}
+		if err := s.checkBookPersonUnique(ctx, param.OwnerID, param.BookID, param.PersonID, param.ID); err != nil {
 			return nil, err
 		}
 	}
@@ -225,6 +235,49 @@ func (s *RecordSrv) checkBook(ctx context.Context, ownerID, bookID int64) error 
 		return response.BadRequest("礼簿不存在", "book not found")
 	}
 	return nil
+}
+
+// AssertBookPersonAvailable 收礼写入前确认本礼簿尚未登记该亲友；excludeRecordID 为编辑中的记录。
+func (s *RecordSrv) AssertBookPersonAvailable(ctx context.Context, ownerID, bookID, personID, excludeRecordID int64) error {
+	return s.checkBookPersonUnique(ctx, ownerID, bookID, personID, excludeRecordID)
+}
+
+// checkBookPersonUnique 收礼时同一礼簿只能出现一位亲友一次；excludeID 为编辑中的记录。
+func (s *RecordSrv) checkBookPersonUnique(ctx context.Context, ownerID, bookID, personID, excludeID int64) error {
+	searchParam := &record.SearchRecordParam{
+		OwnerID:  ownerID,
+		BookID:   bookID,
+		PersonID: personID,
+		Filter:   &modelfilter.Filter{Limit: 8},
+	}
+	rows, _, err := s.recordDal.SearchRecord(ctx, searchParam)
+	if err != nil {
+		s.log.Error(ctx).Err(err).Int64("bookID", bookID).Int64("personID", personID).Msg("search book person records failed")
+		return err
+	}
+	var conflict *record.Record
+	for _, row := range rows {
+		if row.ID == excludeID {
+			continue
+		}
+		conflict = row
+		break
+	}
+	if conflict == nil {
+		return nil
+	}
+	personName := ""
+	personParam := &person.SearchPersonParam{OwnerID: ownerID, PersonIDs: []int64{personID}}
+	persons, _, personErr := s.personDal.SearchPerson(ctx, personParam)
+	if personErr != nil {
+		s.log.Error(ctx).Err(personErr).Int64("personID", personID).Msg("search person for book duplicate failed")
+		return personErr
+	}
+	if len(persons) > 0 {
+		personName = persons[0].DisplayName()
+	}
+	zh := fmt.Sprintf("本礼簿已有亲友「%s」，同一礼簿不能重复登记", personName)
+	return response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person in book", conflict)
 }
 
 // searchRelations 批量取出记录关联的亲友与礼簿，避免逐条查询。

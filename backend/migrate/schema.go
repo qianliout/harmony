@@ -1,4 +1,4 @@
-// Package migrate 内嵌 SQLite 全量建表快照，供 migrate 子命令与测试使用。
+// Package migrate 内嵌 MySQL 全量建表快照，供 migrate 子命令与测试使用。
 package migrate
 
 import (
@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-//go:embed sqlite/schema.sql
+//go:embed mysql/schema.sql
 var schema string
 
 // Schema 返回完整建表快照。

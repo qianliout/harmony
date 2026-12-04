@@ -40,7 +40,7 @@ func TestRecognizeCommit(t *testing.T) {
 		Items: []recognize.CommitRecognizeItem{
 			{PersonID: personID, AmountCent: 50000},
 			{PersonName: "王五", AmountCent: 10000},
-			{PersonName: "王五", AmountCent: 20000},
+			{PersonName: "赵六", PersonRemark: "表叔", AmountCent: 20000},
 		},
 	}
 	param = param.Serialize()
@@ -49,7 +49,7 @@ func TestRecognizeCommit(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(3), result.Count)
 	assert.Equal(t, int64(80000), result.SumCent)
-	assert.Equal(t, int64(1), result.NewPersons, "同批重复的新姓名只建一次")
+	assert.Equal(t, int64(2), result.NewPersons)
 	assert.Len(t, result.RecordIDs, 3)
 
 	task, err := h.recognizeSrv.GetRecognizeTask(h.ctx, &recognize.GetRecognizeTaskParam{ID: taskID, OwnerID: consts.LocalOwnerID})
@@ -72,9 +72,8 @@ func TestRecognizeCommitValidatesBeforeWriting(t *testing.T) {
 	}{
 		{name: "unknown book writes nothing", bookID: 999999, items: []recognize.CommitRecognizeItem{{PersonName: "张三", AmountCent: 100}}, wantCode: 400},
 		{
-			name:     "ambiguous name on later line writes nothing",
-			seed:     [][2]string{{"张三", "村东"}, {"张三", "村西"}},
-			items:    []recognize.CommitRecognizeItem{{PersonName: "李四", AmountCent: 100}, {PersonName: "张三", AmountCent: 100}},
+			name:     "duplicate name in batch writes nothing",
+			items:    []recognize.CommitRecognizeItem{{PersonName: "李四", AmountCent: 100}, {PersonName: "李四", AmountCent: 200}},
 			wantCode: 409,
 		},
 	}

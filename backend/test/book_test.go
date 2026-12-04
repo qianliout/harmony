@@ -42,9 +42,10 @@ func TestBookCRUD(t *testing.T) {
 func TestBookCustomCategoryAndSummary(t *testing.T) {
 	h := newHarness(t)
 	bookID := h.createBook("升学酒", "升学")
-	personID := h.createPerson("张三", "")
-	h.createRecord(&record.CreateRecordParam{PersonID: personID, BookID: bookID, Direction: "in", AmountCent: 30000})
-	h.createRecord(&record.CreateRecordParam{PersonID: personID, BookID: bookID, Direction: "in", AmountCent: 20000})
+	personA := h.createPerson("张三", "")
+	personB := h.createPerson("李四", "")
+	h.createRecord(&record.CreateRecordParam{PersonID: personA, BookID: bookID, Direction: "in", AmountCent: 30000})
+	h.createRecord(&record.CreateRecordParam{PersonID: personB, BookID: bookID, Direction: "in", AmountCent: 20000})
 
 	view, err := h.bookSrv.GetBook(h.ctx, &book.GetBookParam{ID: bookID, OwnerID: consts.LocalOwnerID})
 	require.NoError(t, err)

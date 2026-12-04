@@ -1,6 +1,9 @@
 package api
 
 import (
+	"net/http"
+	"net/url"
+
 	"github.com/gin-gonic/gin"
 
 	"harmony/component/record/service"
@@ -146,10 +149,32 @@ func (api *RecordAPI) DeleteRecord(ctx *gin.Context) {
 	response.JSONOK(ctx)
 }
 
+// ExportRecord 筛选口径与 SearchRecord 相同，直接返回 CSV 文件（非 JSON 信封）。
+func (api *RecordAPI) ExportRecord(ctx *gin.Context) {
+	param := &record.SearchRecordParam{
+		OwnerID:   middleware.OwnerID(ctx.Request.Context()),
+		PersonID:  utils.GetInt64FromQuery(ctx, "personId"),
+		BookID:    utils.GetInt64FromQuery(ctx, "bookId"),
+		Direction: utils.GetStrFromQuery(ctx, "direction"),
+		From:      utils.GetStrFromQuery(ctx, "from"),
+		To:        utils.GetStrFromQuery(ctx, "to"),
+		Keyword:   utils.GetStrFromQuery(ctx, "keyword"),
+	}
+	data, err := api.recordSrv.ExportRecordCSV(ctx.Request.Context(), param)
+	if err != nil {
+		response.JSONError(ctx, err)
+		return
+	}
+	disposition := `attachment; filename="records.csv"; filename*=UTF-8''` + url.PathEscape("往来.csv")
+	ctx.Header("Content-Disposition", disposition)
+	ctx.Data(http.StatusOK, "text/csv; charset=utf-8", data)
+}
+
 func RegisterRoutes(group *gin.RouterGroup, recordAPI *RecordAPI) {
 	group.GET("/records", recordAPI.SearchRecord)
 	group.GET("/records/summary", recordAPI.SummaryRecord)
 	group.GET("/records/detail", recordAPI.GetRecord)
+	group.GET("/records/export", recordAPI.ExportRecord)
 	group.POST("/records", recordAPI.CreateRecord)
 	group.PUT("/records", recordAPI.UpdateRecord)
 	group.DELETE("/records", recordAPI.DeleteRecord)

@@ -53,7 +53,7 @@ function candidateLabel(name: string, remark: string): string {
             v-model="row.remark"
             class="web-input rv-sub"
             maxlength="32"
-            placeholder="新亲友备注，同名时用来区分"
+            placeholder="新亲友备注，仅补充；同名请改姓名"
           />
           <small v-if="row.checked && rowProblem(row)" class="rv-flag">{{ rowProblem(row) }}</small>
           <small v-else-if="row.confidence < LOW_CONFIDENCE" class="rv-flag">字迹不清，请对照原图：{{ row.raw }}</small>

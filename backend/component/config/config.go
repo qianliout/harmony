@@ -9,6 +9,7 @@ import (
 	"github.com/goccy/go-yaml"
 
 	"harmony/infra/consts"
+	"harmony/infra/rdb"
 )
 
 type Config struct {
@@ -16,7 +17,6 @@ type Config struct {
 	Database  DatabaseConfig  `yaml:"database"`
 	Storage   StorageConfig   `yaml:"storage"`
 	Recognize RecognizeConfig `yaml:"recognize"`
-	Backup    BackupConfig    `yaml:"backup"`
 }
 
 type ServerConfig struct {
@@ -26,7 +26,22 @@ type ServerConfig struct {
 }
 
 type DatabaseConfig struct {
-	Path string `yaml:"path"`
+	Host     string `yaml:"host"`
+	Port     int64  `yaml:"port"`
+	User     string `yaml:"user"`
+	Password string `yaml:"password"`
+	Name     string `yaml:"name"`
+}
+
+// ToRDB 转成 rdb 连接参数。
+func (c DatabaseConfig) ToRDB() rdb.Config {
+	return rdb.Config{
+		Host:     c.Host,
+		Port:     c.Port,
+		User:     c.User,
+		Password: c.Password,
+		Name:     c.Name,
+	}
 }
 
 type StorageConfig struct {
@@ -44,20 +59,21 @@ type RecognizeConfig struct {
 	DailyLimit     int64   `yaml:"dailyLimit"`
 }
 
-type BackupConfig struct {
-	Dir      string `yaml:"dir"`
-	KeepDays int    `yaml:"keepDays"`
-}
-
 // Global 是全局配置，由 Load 填充。
 var Global = Default()
 
-// Default 返回默认配置：本机开发只监听 127.0.0.1:8080，数据存在 data/harmony.db。
+// Default 返回默认配置：本机开发只监听 127.0.0.1:8080，数据存 MySQL harmony 库。
 func Default() *Config {
 	return &Config{
-		Server:   ServerConfig{Host: "127.0.0.1", Port: 8080, Mode: consts.ServerModeDebug},
-		Database: DatabaseConfig{Path: "data/harmony.db"},
-		Storage:  StorageConfig{UploadDir: "data/uploads"},
+		Server: ServerConfig{Host: "127.0.0.1", Port: 8080, Mode: consts.ServerModeDebug},
+		Database: DatabaseConfig{
+			Host:     "127.0.0.1",
+			Port:     3306,
+			User:     "root",
+			Password: "root",
+			Name:     "harmony",
+		},
+		Storage: StorageConfig{UploadDir: "data/uploads"},
 		Recognize: RecognizeConfig{
 			Provider:       "qwen",
 			BaseURL:        "https://dashscope.aliyuncs.com/compatible-mode/v1",
@@ -67,7 +83,6 @@ func Default() *Config {
 			HighResolution: true,
 			DailyLimit:     100,
 		},
-		Backup: BackupConfig{Dir: "data/backups", KeepDays: 7},
 	}
 }
 
@@ -109,8 +124,17 @@ func (cfg *Config) Validate() error {
 	if !consts.ValidServerMode(cfg.Server.Mode) {
 		return fmt.Errorf("unsupported server mode %q", cfg.Server.Mode)
 	}
-	if strings.TrimSpace(cfg.Database.Path) == "" {
-		return fmt.Errorf("database path is empty")
+	if strings.TrimSpace(cfg.Database.Host) == "" {
+		return fmt.Errorf("database host is empty")
+	}
+	if cfg.Database.Port <= 0 || cfg.Database.Port > 65535 {
+		return fmt.Errorf("database port must be in 1..65535, got %d", cfg.Database.Port)
+	}
+	if strings.TrimSpace(cfg.Database.User) == "" {
+		return fmt.Errorf("database user is empty")
+	}
+	if strings.TrimSpace(cfg.Database.Name) == "" {
+		return fmt.Errorf("database name is empty")
 	}
 	if cfg.Storage.UploadDir == "" {
 		return fmt.Errorf("storage uploadDir is empty")
@@ -121,9 +145,6 @@ func (cfg *Config) Validate() error {
 	if cfg.Recognize.DailyLimit < 0 {
 		return fmt.Errorf("recognize dailyLimit must be non-negative")
 	}
-	if cfg.Backup.KeepDays < 0 {
-		return fmt.Errorf("backup keepDays must be non-negative")
-	}
 	return nil
 }
 
@@ -131,7 +152,11 @@ func applyEnv(cfg *Config) {
 	envStr("SERVER_HOST", &cfg.Server.Host)
 	envInt("SERVER_PORT", &cfg.Server.Port)
 	envStr("SERVER_MODE", &cfg.Server.Mode)
-	envStr("HARMONY_DATABASE_PATH", &cfg.Database.Path)
+	envStr("HARMONY_DATABASE_HOST", &cfg.Database.Host)
+	envInt("HARMONY_DATABASE_PORT", &cfg.Database.Port)
+	envStr("HARMONY_DATABASE_USER", &cfg.Database.User)
+	envStr("HARMONY_DATABASE_PASSWORD", &cfg.Database.Password)
+	envStr("HARMONY_DATABASE_NAME", &cfg.Database.Name)
 	envStr("HARMONY_STORAGE_UPLOAD_DIR", &cfg.Storage.UploadDir)
 	envStr("HARMONY_RECOGNIZE_PROVIDER", &cfg.Recognize.Provider)
 	envStr("HARMONY_RECOGNIZE_BASE_URL", &cfg.Recognize.BaseURL)
@@ -144,7 +169,6 @@ func applyEnv(cfg *Config) {
 		envStr("ALI_BAILIAN_API_KEY", &cfg.Recognize.APIKey)
 	}
 	envInt("HARMONY_RECOGNIZE_TIMEOUT_SECONDS", &cfg.Recognize.TimeoutSeconds)
-	envStr("HARMONY_BACKUP_DIR", &cfg.Backup.Dir)
 }
 
 func envStr(key string, dst *string) {

@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -100,12 +99,12 @@ func loadConfig(args []string) error {
 	return config.Load(*path)
 }
 
-// runMigrate 执行内嵌的 SQLite 全量快照；快照使用 IF NOT EXISTS 与 ON CONFLICT，可重复执行。
+// runMigrate 执行内嵌的 MySQL 全量快照；快照使用 IF NOT EXISTS 与 ON DUPLICATE KEY，可重复执行。
 func runMigrate(args []string, log *logger.Logger) error {
 	if err := loadConfig(args); err != nil {
 		return err
 	}
-	db, err := rdb.Open(config.Global.Database.Path)
+	db, err := rdb.Open(config.Global.Database.ToRDB())
 	if err != nil {
 		return err
 	}
@@ -120,62 +119,34 @@ func runMigrate(args []string, log *logger.Logger) error {
 	}); err != nil {
 		return err
 	}
-	mode, _ := db.JournalMode(context.Background())
-	log.Info(context.Background()).Str("path", config.Global.Database.Path).Str("journalMode", mode).Msg("migrate done")
+	cfg := config.Global.Database
+	log.Info(context.Background()).
+		Str("host", cfg.Host).
+		Int64("port", cfg.Port).
+		Str("name", cfg.Name).
+		Msg("migrate done")
 	return nil
 }
 
-// runBackup 用 VACUUM INTO 生成在线备份，并清理旧备份。
+// runBackup 已随 SQLite 移除；请用 mysqldump 备份 MySQL。
 func runBackup(args []string, log *logger.Logger) error {
-	if err := loadConfig(args); err != nil {
-		return err
-	}
-	cfg := config.Global
-	db, err := rdb.Open(cfg.Database.Path)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = db.Close() }()
-	if err := os.MkdirAll(cfg.Backup.Dir, 0o750); err != nil {
-		return err
-	}
-	stamp := time.Now().Format("20060102-1504")
-	target := filepath.Join(cfg.Backup.Dir, "harmony-"+stamp+".db")
-	escaped := strings.ReplaceAll(target, "'", "''")
-	if err := db.Get().Exec("VACUUM INTO '" + escaped + "'").Error; err != nil {
-		return fmt.Errorf("vacuum into backup: %w", err)
-	}
-	if cfg.Backup.KeepDays > 0 {
-		cutoff := time.Now().AddDate(0, 0, -cfg.Backup.KeepDays)
-		entries, err := os.ReadDir(cfg.Backup.Dir)
-		if err == nil {
-			for _, entry := range entries {
-				info, infoErr := entry.Info()
-				if infoErr != nil || entry.IsDir() || !strings.HasPrefix(entry.Name(), "harmony-") {
-					continue
-				}
-				if info.ModTime().Before(cutoff) {
-					_ = os.Remove(filepath.Join(cfg.Backup.Dir, entry.Name()))
-				}
-			}
-		}
-	}
-	log.Info(context.Background()).Str("path", target).Msg("backup done")
-	return nil
+	_ = args
+	_ = log
+	return fmt.Errorf("backup command removed for MySQL; use mysqldump instead")
 }
 
 // run 装配依赖、注册路由并提供 HTTP 服务，直到 ctx 结束。
 func run(ctx context.Context, log *logger.Logger, cfg *config.Config) error {
-	db, err := rdb.Open(cfg.Database.Path)
+	db, err := rdb.Open(cfg.Database.ToRDB())
 	if err != nil {
 		return fmt.Errorf("open database: %w", err)
 	}
-	journalMode, modeErr := db.JournalMode(ctx)
-	if modeErr != nil {
-		log.Warn(ctx).Err(modeErr).Msg("check journal mode failed")
-	} else {
-		log.Info(ctx).Str("path", cfg.Database.Path).Str("journalMode", journalMode).Msg("database opened")
-	}
+	log.Info(ctx).
+		Str("host", cfg.Database.Host).
+		Int64("port", cfg.Database.Port).
+		Str("name", cfg.Database.Name).
+		Str("driver", db.Driver()).
+		Msg("database opened")
 	defer func() {
 		closeErr := db.Close()
 		if closeErr != nil {

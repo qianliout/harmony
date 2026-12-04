@@ -21,7 +21,7 @@ export interface Page<T> {
 
 export type Direction = 'in' | 'out'
 
-/** 亲友：姓名 + 备注唯一，displayName 形如「张三 · 村东」。 */
+/** 亲友：姓名全局唯一；备注仅补充，displayName 形如「张三 · 村东」。 */
 export interface PersonItem {
   id: number
   name: string

@@ -57,9 +57,9 @@ func (s *PersonSrv) GetPerson(ctx context.Context, param *person.GetPersonParam)
 	return views[0], nil
 }
 
-// CreatePerson 拒绝同名同备注：同名的不同的人必须靠备注区分。
+// CreatePerson 拒绝同名：不同人必须把姓名写具体，备注只作补充。
 func (s *PersonSrv) CreatePerson(ctx context.Context, param *person.CreatePersonParam) (*person.PersonView, error) {
-	if err := s.checkDuplicate(ctx, param.OwnerID, 0, param.Name, param.Remark); err != nil {
+	if err := s.checkDuplicate(ctx, param.OwnerID, 0, param.Name); err != nil {
 		return nil, err
 	}
 	row := &person.Person{
@@ -107,7 +107,7 @@ func (s *PersonSrv) UpdatePerson(ctx context.Context, param *person.UpdatePerson
 		}
 		return view, nil
 	}
-	if err := s.checkDuplicate(ctx, param.OwnerID, param.ID, after.Name, after.Remark); err != nil {
+	if err := s.checkDuplicate(ctx, param.OwnerID, param.ID, after.Name); err != nil {
 		return nil, err
 	}
 	if err := s.personDal.UpdatePerson(ctx, param.ID, after.ToUpdater()); err != nil {
@@ -149,8 +149,8 @@ func (s *PersonSrv) DeletePerson(ctx context.Context, param *person.GetPersonPar
 	return nil
 }
 
-// MatchPerson 找到唯一亲友：按 id 时必须存在；按姓名时找不到返回 (nil, nil)，由调用方决定是否新建。
-// 未填备注时优先取无备注的同名亲友，其次取唯一的同名亲友；仍有多个时报歧义。
+// MatchPerson 找到唯一亲友：按 id 时必须存在；按姓名精确匹配，找不到返回 (nil, nil)，由调用方决定是否新建。
+// 备注不参与匹配；姓名全局唯一，因此同名至多一位。
 func (s *PersonSrv) MatchPerson(ctx context.Context, param *person.MatchPersonParam) (*person.Person, error) {
 	if param.PersonID > 0 {
 		row, err := s.getPerson(ctx, param.OwnerID, param.PersonID)
@@ -165,18 +165,13 @@ func (s *PersonSrv) MatchPerson(ctx context.Context, param *person.MatchPersonPa
 		s.log.Error(ctx).Err(err).Str("name", param.PersonName).Msg("search person by name failed")
 		return nil, err
 	}
-	for _, row := range rows {
-		if row.Remark == param.PersonRemark {
-			return row, nil
-		}
-	}
-	if param.PersonRemark != "" || len(rows) == 0 {
+	if len(rows) == 0 {
 		return nil, nil
 	}
 	if len(rows) == 1 {
 		return rows[0], nil
 	}
-	zh := fmt.Sprintf("有多位叫「%s」的亲友，请选择是哪一位", param.PersonName)
+	zh := fmt.Sprintf("有多位叫「%s」的亲友，请把姓名写具体后再试", param.PersonName)
 	return nil, response.Conflict(consts.ReasonPersonAmbiguous, zh, "person name is ambiguous", rows)
 }
 
@@ -193,8 +188,8 @@ func (s *PersonSrv) getPerson(ctx context.Context, ownerID, personID int64) (*pe
 	return rows[0], nil
 }
 
-// checkDuplicate 在同一 owner 下查找同名同备注的其他亲友；selfID 为本次更新的亲友，创建时为 0。
-func (s *PersonSrv) checkDuplicate(ctx context.Context, ownerID, selfID int64, name, remark string) error {
+// checkDuplicate 在同一 owner 下查找同名其他亲友；selfID 为本次更新的亲友，创建时为 0。
+func (s *PersonSrv) checkDuplicate(ctx context.Context, ownerID, selfID int64, name string) error {
 	searchParam := &person.SearchPersonParam{OwnerID: ownerID, Name: name}
 	rows, _, err := s.personDal.SearchPerson(ctx, searchParam)
 	if err != nil {
@@ -202,11 +197,10 @@ func (s *PersonSrv) checkDuplicate(ctx context.Context, ownerID, selfID int64, n
 		return err
 	}
 	for _, row := range rows {
-		duplicated := row.ID != selfID && row.Remark == remark
-		if !duplicated {
+		if row.ID == selfID {
 			continue
 		}
-		zh := fmt.Sprintf("已有亲友「%s」，如果是不同的人，请填写备注区分，或先给原来那位补上备注", row.DisplayName())
+		zh := fmt.Sprintf("已有亲友「%s」，如果是不同的人，请把姓名写具体，例如「%s.龙凤」", row.DisplayName(), name)
 		return response.Conflict(consts.ReasonDuplicatePerson, zh, "duplicate person", row)
 	}
 	return nil

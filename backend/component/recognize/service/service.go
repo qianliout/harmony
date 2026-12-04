@@ -165,6 +165,11 @@ func (s *RecognizeSrv) CommitRecognizeTask(ctx context.Context, param *recognize
 	if err != nil {
 		return nil, err
 	}
+	if param.Direction == consts.DirectionIn {
+		if err := s.checkCommitBookPersons(ctx, param, matched); err != nil {
+			return nil, err
+		}
+	}
 
 	result := &recognize.CommitRecognizeResult{RecordIDs: make([]int64, 0, len(param.Items))}
 	createdPersons := make(map[string]int64)
@@ -377,6 +382,37 @@ func (s *RecognizeSrv) searchPersonsByName(ctx context.Context, ownerID int64, p
 	return personsByName, nil
 }
 
+// checkCommitBookPersons 写入前校验：本批不能重复姓名/亲友，且礼簿里还没有这些人。
+func (s *RecognizeSrv) checkCommitBookPersons(
+	ctx context.Context,
+	param *recognize.CommitRecognizeTaskParam,
+	matched []*person.Person,
+) error {
+	seenIDs := make(map[int64]int)
+	seenNames := make(map[string]int)
+	for i, item := range param.Items {
+		if matched[i] != nil {
+			personID := matched[i].ID
+			if prev, ok := seenIDs[personID]; ok {
+				zh := fmt.Sprintf("与第 %d 行是同一位亲友「%s」，同一礼簿不能重复登记", prev+1, matched[i].DisplayName())
+				return s.lineError(i, response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person in commit batch", nil))
+			}
+			seenIDs[personID] = i
+			if err := s.recordSrv.AssertBookPersonAvailable(ctx, param.OwnerID, param.BookID, personID, 0); err != nil {
+				return s.lineError(i, err)
+			}
+			continue
+		}
+		name := item.PersonName
+		if prev, ok := seenNames[name]; ok {
+			zh := fmt.Sprintf("与第 %d 行姓名「%s」重复，同一礼簿不能重复登记", prev+1, name)
+			return s.lineError(i, response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person name in commit batch", nil))
+		}
+		seenNames[name] = i
+	}
+	return nil
+}
+
 // matchCommitPersons 只读匹配每一行的亲友；返回与 Items 等长的切片，nil 表示需要新建。
 func (s *RecognizeSrv) matchCommitPersons(ctx context.Context, param *recognize.CommitRecognizeTaskParam) ([]*person.Person, error) {
 	matched := make([]*person.Person, 0, len(param.Items))
@@ -407,7 +443,7 @@ func (s *RecognizeSrv) ensureCommitPerson(
 	if matched != nil {
 		return &commitPerson{personID: matched.ID}, nil
 	}
-	key := item.PersonName + consts.PersonDisplaySep + item.PersonRemark
+	key := item.PersonName
 	if personID, ok := createdPersons[key]; ok {
 		return &commitPerson{personID: personID}, nil
 	}

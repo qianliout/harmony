@@ -15,11 +15,13 @@ import StatCard from '@/web/components/StatCard.vue'
 import WebIcon from '@/web/components/WebIcon.vue'
 import { useRecordList } from '@/web/composables/useRecordList'
 import { goWeb } from '@/web/nav'
+import ExportDialog from '@/web/overlays/ExportDialog.vue'
 
 const ui = useWebUiStore()
 const list = useRecordList()
 const books = ref<BookItem[]>([])
 const keywordInput = ref('')
+const exportOpen = ref(false)
 let keywordTimer: ReturnType<typeof setTimeout> | undefined
 
 const directionOptions = [
@@ -69,6 +71,10 @@ onBeforeUnmount(() => {
 <template>
   <PageHead title="总账" meta="所有礼簿合并，收送都在这里">
     <template #tools>
+      <button class="web-btn" type="button" @click="exportOpen = true">
+        <WebIcon name="download" :size="16" />
+        导出
+      </button>
       <button class="web-btn" type="button" @click="goWeb('/sub-web/recognize')">
         <WebIcon name="scan" :size="16" />
         识别礼簿
@@ -133,6 +139,8 @@ onBeforeUnmount(() => {
       <Pager :page="list.page.value" :pages="list.pageCount.value" @change="list.page.value = $event" />
     </div>
   </div>
+
+  <ExportDialog v-if="exportOpen" @close="exportOpen = false" />
 </template>
 
 <style lang="scss" scoped>

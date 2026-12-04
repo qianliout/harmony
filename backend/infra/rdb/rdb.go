@@ -1,42 +1,54 @@
-// Package rdb 提供 SQLite 连接与事务封装，DAL 通过 rdb.Get() 使用。
+// Package rdb 提供 MySQL 连接与事务封装，DAL 通过 rdb.Get() 使用。
 package rdb
 
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
+	"net/url"
+	"time"
 
-	"github.com/glebarez/sqlite"
+	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
 )
 
-const driverName = "sqlite"
+const driverName = "mysql"
+
+// Config 是打开 MySQL 连接所需的参数。
+type Config struct {
+	Host     string
+	Port     int64
+	User     string
+	Password string
+	Name     string
+}
+
+// DSN 生成 go-sql-driver/mysql 连接串。
+func (c Config) DSN() string {
+	user := url.UserPassword(c.User, c.Password).String()
+	addr := fmt.Sprintf("%s:%d", c.Host, c.Port)
+	query := url.Values{}
+	query.Set("parseTime", "true")
+	query.Set("loc", "Local")
+	query.Set("charset", "utf8mb4")
+	query.Set("timeout", "5s")
+	query.Set("readTimeout", "10s")
+	query.Set("writeTimeout", "10s")
+	return fmt.Sprintf("%s@tcp(%s)/%s?%s", user, addr, c.Name, query.Encode())
+}
 
 // RDB 是 DAL 层唯一的数据库入口。
 type RDB struct {
-	db          *gorm.DB
-	driver      string
-	path        string
-	journalMode string
+	db     *gorm.DB
+	driver string
 }
 
-// Open 打开 SQLite 文件，pragma 固定拼接，不让配置文件改动。
-func Open(path string) (*RDB, error) {
-	dir := filepath.Dir(path)
-	if dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
-			return nil, fmt.Errorf("create database dir: %w", err)
-		}
+// Open 打开 MySQL 连接。
+func Open(cfg Config) (*RDB, error) {
+	if cfg.Host == "" || cfg.Port <= 0 || cfg.User == "" || cfg.Name == "" {
+		return nil, fmt.Errorf("database host/port/user/name is required")
 	}
-	dsn := "file:" + path +
-		"?_pragma=journal_mode(WAL)" +
-		"&_pragma=busy_timeout(5000)" +
-		"&_pragma=foreign_keys(0)" +
-		"&_pragma=synchronous(NORMAL)" +
-		"&_txlock=immediate"
-	gdb, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+	gdb, err := gorm.Open(mysql.Open(cfg.DSN()), &gorm.Config{
 		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
 	})
 	if err != nil {
@@ -46,15 +58,17 @@ func Open(path string) (*RDB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("database handle: %w", err)
 	}
-	sqlDB.SetMaxOpenConns(4)
-	sqlDB.SetMaxIdleConns(4)
-	sqlDB.SetConnMaxLifetime(0)
+	sqlDB.SetMaxOpenConns(20)
+	sqlDB.SetMaxIdleConns(5)
+	sqlDB.SetConnMaxLifetime(time.Hour)
 
-	var journalMode string
-	if err := gdb.Raw("PRAGMA journal_mode").Scan(&journalMode).Error; err != nil {
-		return nil, fmt.Errorf("check journal mode: %w", err)
+	pingCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := sqlDB.PingContext(pingCtx); err != nil {
+		_ = sqlDB.Close()
+		return nil, fmt.Errorf("ping database: %w", err)
 	}
-	return &RDB{db: gdb, driver: driverName, path: path, journalMode: journalMode}, nil
+	return &RDB{db: gdb, driver: driverName}, nil
 }
 
 // New 用已有连接构造 RDB；测试传入事务句柄后，嵌套的 Transaction 走 savepoint，随外层回滚。
@@ -68,22 +82,6 @@ func (r *RDB) Get() *gorm.DB {
 
 func (r *RDB) Driver() string {
 	return r.driver
-}
-
-func (r *RDB) Path() string {
-	return r.path
-}
-
-// JournalMode 返回启动时 PRAGMA journal_mode 的结果，健康检查使用。
-func (r *RDB) JournalMode(ctx context.Context) (string, error) {
-	if r.journalMode != "" {
-		return r.journalMode, nil
-	}
-	var mode string
-	if err := r.db.WithContext(ctx).Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil {
-		return "", err
-	}
-	return mode, nil
 }
 
 func (r *RDB) Ping(ctx context.Context) error {

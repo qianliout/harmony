@@ -98,8 +98,9 @@ var RecognizeImageExt = map[string]string{
 
 // 错误 custom.reason。
 const (
-	ReasonHasReference    = "has_reference"
-	ReasonStateConflict   = "state_conflict"
-	ReasonDuplicatePerson = "duplicate_person"
-	ReasonPersonAmbiguous = "person_ambiguous"
+	ReasonHasReference        = "has_reference"
+	ReasonStateConflict       = "state_conflict"
+	ReasonDuplicatePerson     = "duplicate_person"
+	ReasonPersonAmbiguous     = "person_ambiguous"
+	ReasonDuplicateBookPerson = "duplicate_book_person"
 )
