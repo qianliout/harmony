@@ -114,7 +114,6 @@ func (p *CreatePersonParam) Check() error {
 	return nil
 }
 
-// UpdatePersonParam 是完整更新：id 来自 query，其余字段来自 body。
 type UpdatePersonParam struct {
 	ID      int64  `json:"-"`
 	OwnerID int64  `json:"-"`
@@ -147,7 +146,6 @@ func (p *UpdatePersonParam) Check() error {
 	return nil
 }
 
-// GetPersonParam 用于详情与删除。
 type GetPersonParam struct {
 	ID      int64 `json:"id"`
 	OwnerID int64 `json:"-"`
@@ -173,7 +171,6 @@ func (p *GetPersonParam) Check() error {
 	return nil
 }
 
-// MatchPersonParam 按 id 或姓名找到唯一亲友；PersonID 为正时优先按 id。
 type MatchPersonParam struct {
 	OwnerID      int64  `json:"-"`
 	PersonID     int64  `json:"personId"`
@@ -203,14 +200,15 @@ func (p *MatchPersonParam) Check() error {
 	return nil
 }
 
-// SearchPersonParam：Name/Names 为精确匹配，Keyword 匹配姓名、备注、全拼与首字母。
 type SearchPersonParam struct {
-	OwnerID   int64               `json:"-"`
-	PersonIDs []int64             `json:"personIds"`
-	Name      string              `json:"name"`
-	Names     []string            `json:"names"`
-	Keyword   string              `json:"keyword"`
-	Filter    *modelfilter.Filter `json:"filter"`
+	OwnerID   int64   `json:"-"`
+	PersonIDs []int64 `json:"personIds"`
+	// Name/Names 为精确匹配。
+	Name  string   `json:"name"`
+	Names []string `json:"names"`
+	// Keyword 匹配姓名、备注、全拼与首字母。
+	Keyword string              `json:"keyword"`
+	Filter  *modelfilter.Filter `json:"filter"`
 }
 
 func (p *SearchPersonParam) Serialize() *SearchPersonParam {
@@ -249,12 +247,12 @@ func (p *SearchPersonParam) Check() error {
 	return nil
 }
 
-// PersonView 是亲友的读出口，附带往来合计，金额单位为分。
 type PersonView struct {
 	ID          int64  `json:"id"`
 	Name        string `json:"name"`
 	Remark      string `json:"remark"`
 	DisplayName string `json:"displayName"`
+	// 金额单位为分。
 	InCent      int64  `json:"inCent"`
 	OutCent     int64  `json:"outCent"`
 	RecordCount int64  `json:"recordCount"`

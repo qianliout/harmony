@@ -127,7 +127,8 @@ func (r *OpenAICompatRecognizer) Recognize(ctx context.Context, img Image) (*Res
 	if r.apiKey == "" {
 		return nil, fmt.Errorf("识别服务未配置 API Key")
 	}
-	if r.baseURL == "" || r.model == "" {
+	missingEndpoint := r.baseURL == "" || r.model == ""
+	if missingEndpoint {
 		return nil, fmt.Errorf("识别服务未配置 baseURL 或 model")
 	}
 	payload := chatRequest{
@@ -173,29 +174,30 @@ func (r *OpenAICompatRecognizer) Recognize(ctx context.Context, img Image) (*Res
 // retryDelay 按文档的重试策略返回等待时间：429 重试两次（3s、9s），5xx/网络错误重试一次（1s）。
 func retryDelay(err error, attempt int) (time.Duration, bool) {
 	var providerErr *providerError
-	if errors.As(err, &providerErr) {
-		switch {
-		case providerErr.status == http.StatusTooManyRequests:
-			if attempt == 0 {
-				return 3 * time.Second, true
-			}
-			if attempt == 1 {
-				return 9 * time.Second, true
-			}
-			return 0, false
-		case providerErr.status >= 500:
-			if attempt == 0 {
-				return time.Second, true
-			}
-			return 0, false
-		default:
-			return 0, false
+	isProviderErr := errors.As(err, &providerErr)
+	if !isProviderErr {
+		if attempt == 0 {
+			return time.Second, true
 		}
+		return 0, false
 	}
-	if attempt == 0 {
-		return time.Second, true
+	switch {
+	case providerErr.status == http.StatusTooManyRequests:
+		if attempt == 0 {
+			return 3 * time.Second, true
+		}
+		if attempt == 1 {
+			return 9 * time.Second, true
+		}
+		return 0, false
+	case providerErr.status >= 500:
+		if attempt == 0 {
+			return time.Second, true
+		}
+		return 0, false
+	default:
+		return 0, false
 	}
-	return 0, false
 }
 
 func (r *OpenAICompatRecognizer) call(ctx context.Context, body []byte) (*Result, error) {
@@ -216,12 +218,15 @@ func (r *OpenAICompatRecognizer) call(ctx context.Context, body []byte) (*Result
 	}
 	var parsed chatResponse
 	parseErr := json.Unmarshal(raw, &parsed)
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	httpFailed := resp.StatusCode < 200 || resp.StatusCode >= 300
+	if httpFailed {
 		message := strings.TrimSpace(string(raw))
-		if parseErr == nil && parsed.Error != nil && parsed.Error.Message != "" {
+		hasAPIError := parseErr == nil && parsed.Error != nil && parsed.Error.Message != ""
+		if hasAPIError {
 			message = parsed.Error.Message
 		}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		authRejected := resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden
+		if authRejected {
 			return nil, &providerError{status: resp.StatusCode, message: "识别服务的 API Key 无效或已过期"}
 		}
 		if resp.StatusCode == http.StatusTooManyRequests {

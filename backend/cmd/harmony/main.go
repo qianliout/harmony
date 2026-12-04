@@ -35,6 +35,7 @@ import (
 	"harmony/infra/consts"
 	"harmony/infra/logger"
 	"harmony/infra/middleware"
+	recognizemodel "harmony/infra/model/recognize"
 	"harmony/infra/rdb"
 	"harmony/infra/response"
 	"harmony/migrate"
@@ -215,7 +216,7 @@ func run(ctx context.Context, log *logger.Logger, cfg *config.Config) error {
 	recognizer := recognizeservice.NewOpenAICompatRecognizer(cfg.Recognize)
 	recognizeSrv := recognizeservice.NewRecognizeSrv(recognizeTaskDao, personDao, bookDao, personSrv, recordSrv,
 		recognizer, cfg.Recognize, cfg.Storage.UploadDir)
-	if err := recognizeSrv.FailStaleRecognizeTask(ctx); err != nil {
+	if err := recognizeSrv.FailStaleRecognizeTask(ctx, &recognizemodel.FailStaleRecognizeTaskParam{}); err != nil {
 		log.Warn(ctx).Err(err).Msg("mark stale recognize tasks failed")
 	}
 

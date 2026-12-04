@@ -95,41 +95,21 @@ func (s *RecordSrv) SummaryRecord(ctx context.Context, param *record.StatRecordP
 
 // CreateRecord 收礼校验礼簿存在；亲友按 id 或姓名匹配，按姓名找不到时新建。
 func (s *RecordSrv) CreateRecord(ctx context.Context, param *record.CreateRecordParam) (*record.RecordView, error) {
-	if param.Direction == consts.DirectionIn {
-		if err := s.checkBook(ctx, param.OwnerID, param.BookID); err != nil {
-			return nil, err
-		}
+	if err := s.ensureInBook(ctx, param.OwnerID, param.Direction, param.BookID); err != nil {
+		return nil, err
 	}
-	matchParam := &person.MatchPersonParam{
-		OwnerID:      param.OwnerID,
-		PersonID:     param.PersonID,
-		PersonName:   param.PersonName,
-		PersonRemark: param.PersonRemark,
-	}
-	matched, err := s.personSrv.MatchPerson(ctx, matchParam)
+	personID, err := s.resolveCreatePersonID(ctx, param)
 	if err != nil {
 		return nil, err
 	}
-	personID := int64(0)
-	if matched != nil {
-		personID = matched.ID
+	assertParam := &record.AssertBookPersonParam{
+		OwnerID:         param.OwnerID,
+		BookID:          param.BookID,
+		PersonID:        personID,
+		ExcludeRecordID: 0,
 	}
-	if matched == nil {
-		createParam := &person.CreatePersonParam{
-			OwnerID: param.OwnerID,
-			Name:    param.PersonName,
-			Remark:  param.PersonRemark,
-		}
-		created, err := s.personSrv.CreatePerson(ctx, createParam)
-		if err != nil {
-			return nil, err
-		}
-		personID = created.ID
-	}
-	if param.Direction == consts.DirectionIn {
-		if err := s.checkBookPersonUnique(ctx, param.OwnerID, param.BookID, personID, 0); err != nil {
-			return nil, err
-		}
+	if err := s.ensureInBookPersonAvailable(ctx, param.Direction, assertParam); err != nil {
+		return nil, err
 	}
 
 	row := &record.Record{
@@ -164,13 +144,17 @@ func (s *RecordSrv) UpdateRecord(ctx context.Context, param *record.UpdateRecord
 	if _, err := s.personSrv.MatchPerson(ctx, matchParam); err != nil {
 		return nil, err
 	}
-	if param.Direction == consts.DirectionIn {
-		if err := s.checkBook(ctx, param.OwnerID, param.BookID); err != nil {
-			return nil, err
-		}
-		if err := s.checkBookPersonUnique(ctx, param.OwnerID, param.BookID, param.PersonID, param.ID); err != nil {
-			return nil, err
-		}
+	if err := s.ensureInBook(ctx, param.OwnerID, param.Direction, param.BookID); err != nil {
+		return nil, err
+	}
+	assertParam := &record.AssertBookPersonParam{
+		OwnerID:         param.OwnerID,
+		BookID:          param.BookID,
+		PersonID:        param.PersonID,
+		ExcludeRecordID: param.ID,
+	}
+	if err := s.ensureInBookPersonAvailable(ctx, param.Direction, assertParam); err != nil {
+		return nil, err
 	}
 	after := &record.Record{
 		ID:         before.ID,
@@ -224,6 +208,20 @@ func (s *RecordSrv) getRecord(ctx context.Context, ownerID, recordID int64) (*re
 	return rows[0], nil
 }
 
+func (s *RecordSrv) ensureInBook(ctx context.Context, ownerID int64, direction string, bookID int64) error {
+	if direction != consts.DirectionIn {
+		return nil
+	}
+	return s.checkBook(ctx, ownerID, bookID)
+}
+
+func (s *RecordSrv) ensureInBookPersonAvailable(ctx context.Context, direction string, param *record.AssertBookPersonParam) error {
+	if direction != consts.DirectionIn {
+		return nil
+	}
+	return s.AssertBookPersonAvailable(ctx, param)
+}
+
 func (s *RecordSrv) checkBook(ctx context.Context, ownerID, bookID int64) error {
 	searchParam := &book.SearchBookParam{OwnerID: ownerID, BookIDs: []int64{bookID}}
 	rows, _, err := s.bookDal.SearchBook(ctx, searchParam)
@@ -237,40 +235,58 @@ func (s *RecordSrv) checkBook(ctx context.Context, ownerID, bookID int64) error 
 	return nil
 }
 
-// AssertBookPersonAvailable 收礼写入前确认本礼簿尚未登记该亲友；excludeRecordID 为编辑中的记录。
-func (s *RecordSrv) AssertBookPersonAvailable(ctx context.Context, ownerID, bookID, personID, excludeRecordID int64) error {
-	return s.checkBookPersonUnique(ctx, ownerID, bookID, personID, excludeRecordID)
+func (s *RecordSrv) resolveCreatePersonID(ctx context.Context, param *record.CreateRecordParam) (int64, error) {
+	matchParam := &person.MatchPersonParam{
+		OwnerID:      param.OwnerID,
+		PersonID:     param.PersonID,
+		PersonName:   param.PersonName,
+		PersonRemark: param.PersonRemark,
+	}
+	matched, err := s.personSrv.MatchPerson(ctx, matchParam)
+	if err != nil {
+		return 0, err
+	}
+	if matched != nil {
+		return matched.ID, nil
+	}
+	createParam := &person.CreatePersonParam{
+		OwnerID: param.OwnerID,
+		Name:    param.PersonName,
+		Remark:  param.PersonRemark,
+	}
+	created, err := s.personSrv.CreatePerson(ctx, createParam)
+	if err != nil {
+		return 0, err
+	}
+	return created.ID, nil
 }
 
-// checkBookPersonUnique 收礼时同一礼簿只能出现一位亲友一次；excludeID 为编辑中的记录。
-func (s *RecordSrv) checkBookPersonUnique(ctx context.Context, ownerID, bookID, personID, excludeID int64) error {
+// AssertBookPersonAvailable 收礼写入前确认本礼簿尚未登记该亲友；ExcludeRecordID 为编辑中的记录。
+func (s *RecordSrv) AssertBookPersonAvailable(ctx context.Context, param *record.AssertBookPersonParam) error {
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		return response.NewErr(err)
+	}
 	searchParam := &record.SearchRecordParam{
-		OwnerID:  ownerID,
-		BookID:   bookID,
-		PersonID: personID,
+		OwnerID:  param.OwnerID,
+		BookID:   param.BookID,
+		PersonID: param.PersonID,
 		Filter:   &modelfilter.Filter{Limit: 8},
 	}
 	rows, _, err := s.recordDal.SearchRecord(ctx, searchParam)
 	if err != nil {
-		s.log.Error(ctx).Err(err).Int64("bookID", bookID).Int64("personID", personID).Msg("search book person records failed")
+		s.log.Error(ctx).Err(err).Int64("bookID", param.BookID).Int64("personID", param.PersonID).Msg("search book person records failed")
 		return err
 	}
-	var conflict *record.Record
-	for _, row := range rows {
-		if row.ID == excludeID {
-			continue
-		}
-		conflict = row
-		break
-	}
+	conflict := findConflictRecord(rows, param.ExcludeRecordID)
 	if conflict == nil {
 		return nil
 	}
 	personName := ""
-	personParam := &person.SearchPersonParam{OwnerID: ownerID, PersonIDs: []int64{personID}}
+	personParam := &person.SearchPersonParam{OwnerID: param.OwnerID, PersonIDs: []int64{param.PersonID}}
 	persons, _, personErr := s.personDal.SearchPerson(ctx, personParam)
 	if personErr != nil {
-		s.log.Error(ctx).Err(personErr).Int64("personID", personID).Msg("search person for book duplicate failed")
+		s.log.Error(ctx).Err(personErr).Int64("personID", param.PersonID).Msg("search person for book duplicate failed")
 		return personErr
 	}
 	if len(persons) > 0 {
@@ -278,6 +294,16 @@ func (s *RecordSrv) checkBookPersonUnique(ctx context.Context, ownerID, bookID, 
 	}
 	zh := fmt.Sprintf("本礼簿已有亲友「%s」，同一礼簿不能重复登记", personName)
 	return response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person in book", conflict)
+}
+
+func findConflictRecord(rows []*record.Record, excludeID int64) *record.Record {
+	for _, row := range rows {
+		if row.ID == excludeID {
+			continue
+		}
+		return row
+	}
+	return nil
 }
 
 // searchRelations 批量取出记录关联的亲友与礼簿，避免逐条查询。

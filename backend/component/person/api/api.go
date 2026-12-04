@@ -33,6 +33,11 @@ func (api *PersonAPI) SearchPerson(ctx *gin.Context) {
 		Keyword: utils.GetStrFromQuery(ctx, "keyword"),
 		Filter:  utils.GetFilter(ctx),
 	}
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		response.JSONError(ctx, response.NewErr(err))
+		return
+	}
 	items, total, err := api.personSrv.SearchPerson(ctx.Request.Context(), param)
 	if err != nil {
 		response.JSONError(ctx, err)

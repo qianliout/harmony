@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"io"
 
 	"github.com/gin-gonic/gin"
@@ -34,19 +35,19 @@ func NewRecognizeAPI(recognizeSrv *service.RecognizeSrv) *RecognizeAPI {
 func (api *RecognizeAPI) CreateRecognizeTask(ctx *gin.Context) {
 	header, err := ctx.FormFile("image")
 	if err != nil {
-		response.JSONError(ctx, response.BadRequest("请选择礼簿照片", "image is required"))
+		response.JSONError(ctx, response.NewErr(fmt.Errorf("请选择礼簿照片")))
 		return
 	}
 	file, err := header.Open()
 	if err != nil {
-		response.JSONError(ctx, response.BadRequest("读取图片失败", "open image failed"))
+		response.JSONError(ctx, response.NewErr(fmt.Errorf("读取图片失败")))
 		return
 	}
 	defer func() { _ = file.Close() }()
 	// 多读 1 字节，超限时交给 Check 拒绝。
 	data, err := io.ReadAll(io.LimitReader(file, consts.RecognizeImageMaxSize+1))
 	if err != nil {
-		response.JSONError(ctx, response.BadRequest("读取图片失败", "read image failed"))
+		response.JSONError(ctx, response.NewErr(fmt.Errorf("读取图片失败")))
 		return
 	}
 

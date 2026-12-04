@@ -41,6 +41,11 @@ func (api *RecordAPI) SearchRecord(ctx *gin.Context) {
 		Keyword:   utils.GetStrFromQuery(ctx, "keyword"),
 		Filter:    utils.GetFilter(ctx),
 	}
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		response.JSONError(ctx, response.NewErr(err))
+		return
+	}
 	items, total, err := api.recordSrv.SearchRecord(ctx.Request.Context(), param)
 	if err != nil {
 		response.JSONError(ctx, err)
@@ -64,6 +69,11 @@ func (api *RecordAPI) SummaryRecord(ctx *gin.Context) {
 		From:      utils.GetStrFromQuery(ctx, "from"),
 		To:        utils.GetStrFromQuery(ctx, "to"),
 		Keyword:   utils.GetStrFromQuery(ctx, "keyword"),
+	}
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		response.JSONError(ctx, response.NewErr(err))
+		return
 	}
 	item, err := api.recordSrv.SummaryRecord(ctx.Request.Context(), param)
 	if err != nil {
@@ -159,6 +169,11 @@ func (api *RecordAPI) ExportRecord(ctx *gin.Context) {
 		From:      utils.GetStrFromQuery(ctx, "from"),
 		To:        utils.GetStrFromQuery(ctx, "to"),
 		Keyword:   utils.GetStrFromQuery(ctx, "keyword"),
+	}
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		response.JSONError(ctx, response.NewErr(err))
+		return
 	}
 	data, err := api.recordSrv.ExportRecordCSV(ctx.Request.Context(), param)
 	if err != nil {

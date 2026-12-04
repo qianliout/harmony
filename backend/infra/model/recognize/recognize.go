@@ -17,29 +17,52 @@ import (
 	"harmony/infra/utils"
 )
 
-// RecognizeCandidate 是同名亲友候选。
 type RecognizeCandidate struct {
 	PersonID     int64  `json:"personId"`
 	PersonName   string `json:"personName"`
 	PersonRemark string `json:"personRemark"`
 }
 
-// RecognizeMatch 表示识别出的姓名与已有亲友的匹配情况，Status 取 consts.MatchStatus*。
 type RecognizeMatch struct {
+	// Status 取 consts.MatchStatus*。
 	Status     string               `json:"status"`
 	PersonID   int64                `json:"personId"`
 	Candidates []RecognizeCandidate `json:"candidates"`
 }
 
-// RecognizeItem 是识别出的一行；Confidence 为 0~100 的百分比。
 type RecognizeItem struct {
-	Seq        int64          `json:"seq"`
-	Name       string         `json:"name"`
-	AmountCent int64          `json:"amountCent"`
-	Note       string         `json:"note"`
-	Raw        string         `json:"raw"`
+	Seq        int64  `json:"seq"`
+	Name       string `json:"name"`
+	AmountCent int64  `json:"amountCent"`
+	Note       string `json:"note"`
+	Raw        string `json:"raw"`
+	// Confidence 为 0~100 的百分比。
 	Confidence int64          `json:"confidence"`
 	Match      RecognizeMatch `json:"match"`
+}
+
+func (vi *RecognizeItem) Serialize() *RecognizeItem {
+	if vi == nil {
+		return &RecognizeItem{
+			Match: RecognizeMatch{Candidates: []RecognizeCandidate{}},
+		}
+	}
+	vi.Name = strings.TrimSpace(vi.Name)
+	vi.Note = strings.TrimSpace(vi.Note)
+	vi.Raw = strings.TrimSpace(vi.Raw)
+	if vi.AmountCent < 0 {
+		vi.AmountCent = 0
+	}
+	if vi.Confidence < 0 {
+		vi.Confidence = 0
+	}
+	if vi.Confidence > 100 {
+		vi.Confidence = 100
+	}
+	if vi.Match.Candidates == nil {
+		vi.Match.Candidates = []RecognizeCandidate{}
+	}
+	return vi
 }
 
 // UniqueID: not generated because 同一张图片允许重复上传识别，每次都是独立任务。
@@ -67,7 +90,6 @@ type RecognizeTask struct {
 
 func (vi *RecognizeTask) TableName() string { return "recognize_task" }
 
-// Serialize 把识别项序列化到文本列，并派生合计金额。
 func (vi *RecognizeTask) Serialize() *RecognizeTask {
 	if vi == nil {
 		return &RecognizeTask{Items: []RecognizeItem{}}
@@ -96,7 +118,6 @@ func (vi *RecognizeTask) Serialize() *RecognizeTask {
 	return vi
 }
 
-// Deserialize 还原文本列里的识别项。
 func (vi *RecognizeTask) Deserialize() *RecognizeTask {
 	if vi == nil {
 		return &RecognizeTask{Items: []RecognizeItem{}}
@@ -151,7 +172,6 @@ func (vi *RecognizeTask) ToUpdater() map[string]any {
 	}
 }
 
-// CreateRecognizeTaskParam 携带上传的图片；ImageMIME 与 ImageSHA256 由 Serialize 派生。
 type CreateRecognizeTaskParam struct {
 	OwnerID     int64  `json:"-"`
 	ImageData   []byte `json:"-"`
@@ -191,7 +211,6 @@ func (p *CreateRecognizeTaskParam) Check() error {
 	return nil
 }
 
-// GetRecognizeTaskParam 用于任务详情与原图读取。
 type GetRecognizeTaskParam struct {
 	ID      int64 `json:"id"`
 	OwnerID int64 `json:"-"`
@@ -217,8 +236,8 @@ func (p *GetRecognizeTaskParam) Check() error {
 	return nil
 }
 
-// CommitRecognizeItem 是核对页提交的一行；PersonID 为正时直接使用，否则按姓名与备注匹配或新建。
 type CommitRecognizeItem struct {
+	// PersonID 为正时直接使用，否则按姓名与备注匹配或新建。
 	PersonID     int64  `json:"personId"`
 	PersonName   string `json:"personName"`
 	PersonRemark string `json:"personRemark"`
@@ -226,7 +245,6 @@ type CommitRecognizeItem struct {
 	Note         string `json:"note"`
 }
 
-// CommitRecognizeTaskParam：礼簿、方向、事情与日期对整批生效。
 type CommitRecognizeTaskParam struct {
 	ID         int64                 `json:"id"`
 	OwnerID    int64                 `json:"-"`
@@ -288,24 +306,48 @@ func (p *CommitRecognizeTaskParam) Check() error {
 		return fmt.Errorf("请至少勾选一条识别结果")
 	}
 	for i := range p.Items {
-		missingPerson := p.Items[i].PersonID <= 0 && p.Items[i].PersonName == ""
-		if missingPerson {
-			return fmt.Errorf("第 %d 行缺少姓名", i+1)
-		}
-		if p.Items[i].AmountCent < 0 {
-			return fmt.Errorf("第 %d 行金额不能为负数", i+1)
+		if err := checkCommitItem(i+1, &p.Items[i]); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// SearchRecognizeTaskParam：Statuses 为空表示不限状态，CreatedFrom 为毫秒下界（含）。
+func checkCommitItem(line int, item *CommitRecognizeItem) error {
+	missingPerson := item.PersonID <= 0 && item.PersonName == ""
+	if missingPerson {
+		return fmt.Errorf("第 %d 行缺少姓名", line)
+	}
+	if item.AmountCent < 0 {
+		return fmt.Errorf("第 %d 行金额不能为负数", line)
+	}
+	return nil
+}
+
 type SearchRecognizeTaskParam struct {
-	OwnerID     int64               `json:"-"`
-	TaskIDs     []int64             `json:"taskIds"`
-	Statuses    []string            `json:"statuses"`
+	OwnerID int64   `json:"-"`
+	TaskIDs []int64 `json:"taskIds"`
+	// Statuses 为空表示不限状态。
+	Statuses []string `json:"statuses"`
+	// CreatedFrom 为毫秒下界（含）。
 	CreatedFrom int64               `json:"createdFrom"`
 	Filter      *modelfilter.Filter `json:"filter"`
+}
+
+type FailStaleRecognizeTaskParam struct{}
+
+func (p *FailStaleRecognizeTaskParam) Serialize() *FailStaleRecognizeTaskParam {
+	if p == nil {
+		return &FailStaleRecognizeTaskParam{}
+	}
+	return p
+}
+
+func (p *FailStaleRecognizeTaskParam) Check() error {
+	if p == nil {
+		return fmt.Errorf("请求参数为空")
+	}
+	return nil
 }
 
 func (p *SearchRecognizeTaskParam) Serialize() *SearchRecognizeTaskParam {
@@ -344,7 +386,6 @@ func (p *SearchRecognizeTaskParam) Check() error {
 	return nil
 }
 
-// CommitRecognizeResult 是批量写入的结果，金额单位为分。
 type CommitRecognizeResult struct {
 	RecordIDs  []int64 `json:"recordIds"`
 	Count      int64   `json:"count"`

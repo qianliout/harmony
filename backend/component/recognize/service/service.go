@@ -44,10 +44,10 @@ type RecognizeSrv struct {
 	bookDal    *bookstore.BookDao
 	personSrv  *personservice.PersonSrv
 	recordSrv  *recordservice.RecordSrv
+	sem        chan struct{}
 	recognizer recognizer
 	cfg        config.RecognizeConfig
 	uploadDir  string
-	sem        chan struct{}
 	log        *logger.Logger
 }
 
@@ -67,10 +67,10 @@ func NewRecognizeSrv(
 		bookDal:    bookDal,
 		personSrv:  personSrv,
 		recordSrv:  recordSrv,
+		sem:        make(chan struct{}, consts.RecognizeConcurrency),
 		recognizer: recognizer,
 		cfg:        cfg,
 		uploadDir:  uploadDir,
-		sem:        make(chan struct{}, consts.RecognizeConcurrency),
 		log:        logger.New(logger.WithModule("recognize"), logger.WithSubModule("service")),
 	}
 }
@@ -137,10 +137,29 @@ func (s *RecognizeSrv) ResolveRecognizeImage(ctx context.Context, param *recogni
 		return "", err
 	}
 	target := filepath.Clean(filepath.Join(root, task.ImagePath))
-	if !strings.HasPrefix(target, root+string(filepath.Separator)) {
+	outsideUploadRoot := !strings.HasPrefix(target, root+string(filepath.Separator))
+	if outsideUploadRoot {
 		return "", response.Forbidden("原图路径无效", "invalid image path")
 	}
 	return target, nil
+}
+
+func (s *RecognizeSrv) ensureCommitInBook(ctx context.Context, param *recognize.CommitRecognizeTaskParam) error {
+	if param.Direction != consts.DirectionIn {
+		return nil
+	}
+	return s.checkBook(ctx, param.OwnerID, param.BookID)
+}
+
+func (s *RecognizeSrv) ensureCommitBookPersons(
+	ctx context.Context,
+	param *recognize.CommitRecognizeTaskParam,
+	matched []*person.Person,
+) error {
+	if param.Direction != consts.DirectionIn {
+		return nil
+	}
+	return s.checkCommitBookPersons(ctx, param, matched)
 }
 
 // CommitRecognizeTask 把核对后的识别结果写成记录。不使用事务：先完成全部只读校验，再逐条写入；
@@ -156,19 +175,15 @@ func (s *RecognizeSrv) CommitRecognizeTask(ctx context.Context, param *recognize
 	if task.Committed == consts.TrueString {
 		return nil, response.StateConflict("这批识别结果已经写入过了", "task already committed")
 	}
-	if param.Direction == consts.DirectionIn {
-		if err := s.checkBook(ctx, param.OwnerID, param.BookID); err != nil {
-			return nil, err
-		}
+	if err := s.ensureCommitInBook(ctx, param); err != nil {
+		return nil, err
 	}
 	matched, err := s.matchCommitPersons(ctx, param)
 	if err != nil {
 		return nil, err
 	}
-	if param.Direction == consts.DirectionIn {
-		if err := s.checkCommitBookPersons(ctx, param, matched); err != nil {
-			return nil, err
-		}
+	if err := s.ensureCommitBookPersons(ctx, param, matched); err != nil {
+		return nil, err
 	}
 
 	result := &recognize.CommitRecognizeResult{RecordIDs: make([]int64, 0, len(param.Items))}
@@ -217,7 +232,11 @@ func (s *RecognizeSrv) CommitRecognizeTask(ctx context.Context, param *recognize
 }
 
 // FailStaleRecognizeTask 在服务启动时把上次未完成的任务置为失败，提示用户重新上传。
-func (s *RecognizeSrv) FailStaleRecognizeTask(ctx context.Context) error {
+func (s *RecognizeSrv) FailStaleRecognizeTask(ctx context.Context, param *recognize.FailStaleRecognizeTaskParam) error {
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		return err
+	}
 	searchParam := &recognize.SearchRecognizeTaskParam{
 		Statuses: []string{consts.TaskStatusPending, consts.TaskStatusRunning},
 	}
@@ -228,16 +247,23 @@ func (s *RecognizeSrv) FailStaleRecognizeTask(ctx context.Context) error {
 	}
 	now := time.Now().UTC().UnixMilli()
 	for _, task := range tasks {
-		updater := map[string]any{
-			"status":        consts.TaskStatusFailed,
-			"error_message": "服务重启，识别未完成，请重新上传",
-			"finished_at":   now,
-			"updated_at":    now,
-		}
-		if err := s.taskDal.UpdateRecognizeTask(ctx, task.ID, updater); err != nil {
-			s.log.Error(ctx).Err(err).Int64("taskID", task.ID).Msg("fail stale recognize task failed")
+		if err := s.failOneStaleTask(ctx, task.ID, now); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+func (s *RecognizeSrv) failOneStaleTask(ctx context.Context, taskID, now int64) error {
+	updater := map[string]any{
+		"status":        consts.TaskStatusFailed,
+		"error_message": "服务重启，识别未完成，请重新上传",
+		"finished_at":   now,
+		"updated_at":    now,
+	}
+	if err := s.taskDal.UpdateRecognizeTask(ctx, taskID, updater); err != nil {
+		s.log.Error(ctx).Err(err).Int64("taskID", taskID).Msg("fail stale recognize task failed")
+		return err
 	}
 	return nil
 }
@@ -274,7 +300,8 @@ func (s *RecognizeSrv) runRecognizeTask(task *recognize.RecognizeTask, img Image
 		s.log.Warn(ctx).Err(err).Int64("taskID", task.ID).Msg("recognize failed")
 		task.Status = consts.TaskStatusFailed
 		task.ErrorMessage = err.Error()
-		if errors.Is(err, context.DeadlineExceeded) {
+		timedOut := errors.Is(err, context.DeadlineExceeded)
+		if timedOut {
 			task.ErrorMessage = "识别超时，请重试"
 		}
 		s.saveRecognizeResult(ctx, task)
@@ -319,41 +346,47 @@ func (s *RecognizeSrv) matchRecognizeItems(ctx context.Context, ownerID int64, p
 	}
 
 	for i, providerItem := range providerItems {
-		name := strings.TrimSpace(providerItem.Name)
-		item := recognize.RecognizeItem{
-			Seq:        providerItem.Seq,
-			Name:       name,
-			AmountCent: int64(math.Round(providerItem.Amount * 100)),
-			Note:       strings.TrimSpace(providerItem.Note),
-			Raw:        strings.TrimSpace(providerItem.Raw),
-			Confidence: int64(math.Round(math.Max(0, math.Min(1, providerItem.Confidence)) * 100)),
-			Match:      recognize.RecognizeMatch{Status: consts.MatchStatusNone, Candidates: []recognize.RecognizeCandidate{}},
-		}
-		if item.Seq <= 0 {
-			item.Seq = int64(i + 1)
-		}
-		if item.AmountCent < 0 {
-			item.AmountCent = 0
-		}
-		candidates := personsByName[name]
-		for _, row := range candidates {
-			item.Match.Candidates = append(item.Match.Candidates, recognize.RecognizeCandidate{
-				PersonID:     row.ID,
-				PersonName:   row.Name,
-				PersonRemark: row.Remark,
-			})
-		}
-		switch len(candidates) {
-		case 0:
-		case 1:
-			item.Match.Status = consts.MatchStatusSingle
-			item.Match.PersonID = candidates[0].ID
-		default:
-			item.Match.Status = consts.MatchStatusMultiple
-		}
+		item := s.toRecognizeItem(i, providerItem, personsByName)
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+func (s *RecognizeSrv) toRecognizeItem(index int, providerItem ProviderItem, personsByName map[string][]*person.Person) recognize.RecognizeItem {
+	confidence := math.Max(0, math.Min(1, providerItem.Confidence))
+	item := recognize.RecognizeItem{
+		Seq:        providerItem.Seq,
+		Name:       providerItem.Name,
+		AmountCent: int64(math.Round(providerItem.Amount * 100)),
+		Note:       providerItem.Note,
+		Raw:        providerItem.Raw,
+		Confidence: int64(math.Round(confidence * 100)),
+		Match:      recognize.RecognizeMatch{Status: consts.MatchStatusNone, Candidates: []recognize.RecognizeCandidate{}},
+	}
+	if item.Seq <= 0 {
+		item.Seq = int64(index + 1)
+	}
+	item = *item.Serialize()
+	s.applyPersonMatch(&item, personsByName[item.Name])
+	return item
+}
+
+func (s *RecognizeSrv) applyPersonMatch(item *recognize.RecognizeItem, candidates []*person.Person) {
+	for _, row := range candidates {
+		item.Match.Candidates = append(item.Match.Candidates, recognize.RecognizeCandidate{
+			PersonID:     row.ID,
+			PersonName:   row.Name,
+			PersonRemark: row.Remark,
+		})
+	}
+	switch len(candidates) {
+	case 0:
+	case 1:
+		item.Match.Status = consts.MatchStatusSingle
+		item.Match.PersonID = candidates[0].ID
+	default:
+		item.Match.Status = consts.MatchStatusMultiple
+	}
 }
 
 // searchPersonsByName 一次查出识别姓名对应的已有亲友；没有可用姓名时不查询，避免 Names 为空退化成全表。
@@ -362,7 +395,8 @@ func (s *RecognizeSrv) searchPersonsByName(ctx context.Context, ownerID int64, p
 	names := make([]string, 0, len(providerItems))
 	for _, providerItem := range providerItems {
 		name := strings.TrimSpace(providerItem.Name)
-		if name == "" {
+		hasName := name != ""
+		if !hasName {
 			continue
 		}
 		names = append(names, name)
@@ -391,25 +425,61 @@ func (s *RecognizeSrv) checkCommitBookPersons(
 	seenIDs := make(map[int64]int)
 	seenNames := make(map[string]int)
 	for i, item := range param.Items {
-		if matched[i] != nil {
-			personID := matched[i].ID
-			if prev, ok := seenIDs[personID]; ok {
-				zh := fmt.Sprintf("与第 %d 行是同一位亲友「%s」，同一礼簿不能重复登记", prev+1, matched[i].DisplayName())
-				return s.lineError(i, response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person in commit batch", nil))
-			}
-			seenIDs[personID] = i
-			if err := s.recordSrv.AssertBookPersonAvailable(ctx, param.OwnerID, param.BookID, personID, 0); err != nil {
-				return s.lineError(i, err)
-			}
-			continue
+		if err := s.checkCommitBookPersonRow(ctx, param, matched[i], item, i, seenIDs, seenNames); err != nil {
+			return err
 		}
-		name := item.PersonName
-		if prev, ok := seenNames[name]; ok {
-			zh := fmt.Sprintf("与第 %d 行姓名「%s」重复，同一礼簿不能重复登记", prev+1, name)
-			return s.lineError(i, response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person name in commit batch", nil))
-		}
-		seenNames[name] = i
 	}
+	return nil
+}
+
+func (s *RecognizeSrv) checkCommitBookPersonRow(
+	ctx context.Context,
+	param *recognize.CommitRecognizeTaskParam,
+	matchedRow *person.Person,
+	item recognize.CommitRecognizeItem,
+	index int,
+	seenIDs map[int64]int,
+	seenNames map[string]int,
+) error {
+	if matchedRow != nil {
+		return s.checkMatchedCommitPerson(ctx, param, matchedRow, index, seenIDs)
+	}
+	return s.checkNewCommitPersonName(item.PersonName, index, seenNames)
+}
+
+func (s *RecognizeSrv) checkMatchedCommitPerson(
+	ctx context.Context,
+	param *recognize.CommitRecognizeTaskParam,
+	matchedRow *person.Person,
+	index int,
+	seenIDs map[int64]int,
+) error {
+	personID := matchedRow.ID
+	prev, duplicated := seenIDs[personID]
+	if duplicated {
+		zh := fmt.Sprintf("与第 %d 行是同一位亲友「%s」，同一礼簿不能重复登记", prev+1, matchedRow.DisplayName())
+		return s.lineError(index, response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person in commit batch", nil))
+	}
+	seenIDs[personID] = index
+	assertParam := &record.AssertBookPersonParam{
+		OwnerID:         param.OwnerID,
+		BookID:          param.BookID,
+		PersonID:        personID,
+		ExcludeRecordID: 0,
+	}
+	if err := s.recordSrv.AssertBookPersonAvailable(ctx, assertParam); err != nil {
+		return s.lineError(index, err)
+	}
+	return nil
+}
+
+func (s *RecognizeSrv) checkNewCommitPersonName(name string, index int, seenNames map[string]int) error {
+	prev, duplicated := seenNames[name]
+	if duplicated {
+		zh := fmt.Sprintf("与第 %d 行姓名「%s」重复，同一礼簿不能重复登记", prev+1, name)
+		return s.lineError(index, response.Conflict(consts.ReasonDuplicateBookPerson, zh, "duplicate person name in commit batch", nil))
+	}
+	seenNames[name] = index
 	return nil
 }
 
@@ -509,12 +579,13 @@ func (s *RecognizeSrv) getTask(ctx context.Context, ownerID, taskID int64) (*rec
 func (s *RecognizeSrv) lineError(index int, err error) error {
 	prefix := fmt.Sprintf("第 %d 行：", index+1)
 	var errI18 *response.ErrI18
-	if !errors.As(err, &errI18) {
+	isErrI18 := errors.As(err, &errI18)
+	if !isErrI18 {
 		return fmt.Errorf("%s%w", prefix, err)
 	}
 	wrapped := *errI18
 	wrapped.Msg = prefix + errI18.Msg
 	wrapped.ZH = prefix + errI18.ZH
-	wrapped.EN = fmt.Sprintf("line %d: %s", index+1, errI18.EN)
+	wrapped.EN = prefix + errI18.EN
 	return &wrapped
 }

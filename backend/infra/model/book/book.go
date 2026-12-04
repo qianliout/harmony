@@ -127,7 +127,6 @@ func (p *CreateBookParam) Check() error {
 	return nil
 }
 
-// UpdateBookParam 是完整更新：id 来自 query，其余字段来自 body。
 type UpdateBookParam struct {
 	ID          int64  `json:"-"`
 	OwnerID     int64  `json:"-"`
@@ -170,7 +169,6 @@ func (p *UpdateBookParam) Check() error {
 	return nil
 }
 
-// GetBookParam 用于详情与删除。
 type GetBookParam struct {
 	ID      int64 `json:"id"`
 	OwnerID int64 `json:"-"`
@@ -196,13 +194,13 @@ func (p *GetBookParam) Check() error {
 	return nil
 }
 
-// SearchBookParam：Keyword 匹配名称与备注，Category 为精确匹配。
 type SearchBookParam struct {
-	OwnerID  int64               `json:"-"`
-	BookIDs  []int64             `json:"bookIds"`
-	Category string              `json:"category"`
-	Keyword  string              `json:"keyword"`
-	Filter   *modelfilter.Filter `json:"filter"`
+	OwnerID  int64   `json:"-"`
+	BookIDs  []int64 `json:"bookIds"`
+	Category string  `json:"category"`
+	// Keyword 匹配名称与备注；Category 为精确匹配。
+	Keyword string              `json:"keyword"`
+	Filter  *modelfilter.Filter `json:"filter"`
 }
 
 func (p *SearchBookParam) Serialize() *SearchBookParam {
@@ -240,7 +238,6 @@ func (p *SearchBookParam) Check() error {
 	return nil
 }
 
-// BookView 是礼簿的读出口，附带记录合计，金额单位为分。
 type BookView struct {
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
@@ -249,7 +246,8 @@ type BookView struct {
 	Description   string `json:"description"`
 	OccurredOn    string `json:"occurredOn"`
 	RecordCount   int64  `json:"recordCount"`
-	InCent        int64  `json:"inCent"`
-	CreatedAt     int64  `json:"createdAt"`
-	UpdatedAt     int64  `json:"updatedAt"`
+	// 金额单位为分。
+	InCent    int64 `json:"inCent"`
+	CreatedAt int64 `json:"createdAt"`
+	UpdatedAt int64 `json:"updatedAt"`
 }

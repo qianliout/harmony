@@ -28,7 +28,7 @@ func NewHealthSrv(db databasePinger) *HealthSrv {
 	}
 }
 
-func (s *HealthSrv) Check(ctx context.Context) (*healthmodel.Status, error) {
+func (s *HealthSrv) Check(ctx context.Context, param *healthmodel.CheckParam) (*healthmodel.Status, error) {
 	status := &healthmodel.Status{
 		Status:   consts.HealthStatusOK,
 		Database: s.db.Driver(),

@@ -34,6 +34,11 @@ func (api *BookAPI) SearchBook(ctx *gin.Context) {
 		Category: utils.GetStrFromQuery(ctx, "category"),
 		Filter:   utils.GetFilter(ctx),
 	}
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		response.JSONError(ctx, response.NewErr(err))
+		return
+	}
 	items, total, err := api.bookSrv.SearchBook(ctx.Request.Context(), param)
 	if err != nil {
 		response.JSONError(ctx, err)

@@ -196,12 +196,20 @@ func (s *PersonSrv) checkDuplicate(ctx context.Context, ownerID, selfID int64, n
 		s.log.Error(ctx).Err(err).Str("name", name).Msg("search duplicate person failed")
 		return err
 	}
+	duplicate := findDuplicatePerson(rows, selfID)
+	if duplicate == nil {
+		return nil
+	}
+	zh := fmt.Sprintf("已有亲友「%s」，如果是不同的人，请把姓名写具体，例如「%s.龙凤」", duplicate.DisplayName(), name)
+	return response.Conflict(consts.ReasonDuplicatePerson, zh, "duplicate person", duplicate)
+}
+
+func findDuplicatePerson(rows []*person.Person, selfID int64) *person.Person {
 	for _, row := range rows {
 		if row.ID == selfID {
 			continue
 		}
-		zh := fmt.Sprintf("已有亲友「%s」，如果是不同的人，请把姓名写具体，例如「%s.龙凤」", row.DisplayName(), name)
-		return response.Conflict(consts.ReasonDuplicatePerson, zh, "duplicate person", row)
+		return row
 	}
 	return nil
 }

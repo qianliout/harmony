@@ -5,6 +5,7 @@ import (
 
 	"harmony/component/health/service"
 	"harmony/infra/logger"
+	healthmodel "harmony/infra/model/health"
 	"harmony/infra/response"
 )
 
@@ -25,7 +26,13 @@ func NewHealthAPI(healthSrv *service.HealthSrv) *HealthAPI {
 }
 
 func (api *HealthAPI) Check(ctx *gin.Context) {
-	status, err := api.healthSrv.Check(ctx.Request.Context())
+	param := &healthmodel.CheckParam{}
+	param = param.Serialize()
+	if err := param.Check(); err != nil {
+		response.JSONError(ctx, response.NewErr(err))
+		return
+	}
+	status, err := api.healthSrv.Check(ctx.Request.Context(), param)
 	if err != nil {
 		response.JSONError(ctx, err)
 		return

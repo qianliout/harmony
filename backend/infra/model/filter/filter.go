@@ -18,7 +18,7 @@ type Filter struct {
 	SortField string `json:"sortField"`
 
 	// OrderByColumns 表示多列或显式排序，在单列排序之后追加。
-	OrderByColumns []clause.OrderByColumn
+	OrderByColumns []clause.OrderByColumn `json:"-"`
 
 	Offset int64 `json:"offset"`
 	Limit  int64 `json:"limit"`
@@ -105,7 +105,7 @@ func GetFilterWithDefault(ctx *gin.Context) *Filter {
 
 	filter := &Filter{Offset: offset, Limit: limit, SortBy: sortBy, SortField: sortField}
 	filter.OrderByColumns = make([]clause.OrderByColumn, 0)
-	filter = filter.SetDefault()
+	filter = filter.Serialize()
 	return filter
 }
 
@@ -118,13 +118,14 @@ func EmptyFilterForTotalQuery() *Filter {
 	}
 }
 
-func (vi *Filter) SetDefault() *Filter {
+func (vi *Filter) Serialize() *Filter {
 	if vi == nil {
 		return &Filter{
-			Offset:    0,
-			Limit:     math.MaxInt64,
-			SortBy:    consts.FilterSortDesc,
-			SortField: consts.FilterSortFieldID,
+			Offset:         0,
+			Limit:          math.MaxInt64,
+			SortBy:         consts.FilterSortDesc,
+			SortField:      consts.FilterSortFieldID,
+			OrderByColumns: make([]clause.OrderByColumn, 0),
 		}
 	}
 	vi.SortBy = strings.ToLower(vi.SortBy)
@@ -137,6 +138,9 @@ func (vi *Filter) SetDefault() *Filter {
 	}
 	if vi.Limit <= 0 {
 		vi.Limit = consts.FilterDefaultLimit
+	}
+	if vi.OrderByColumns == nil {
+		vi.OrderByColumns = make([]clause.OrderByColumn, 0)
 	}
 	return vi
 }

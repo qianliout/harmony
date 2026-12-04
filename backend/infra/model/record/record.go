@@ -106,9 +106,9 @@ func (vi *Record) ToUpdater() map[string]any {
 	}
 }
 
-// CreateRecordParam：PersonID 为正时直接使用；否则按姓名与备注匹配，找不到就新建亲友。
 type CreateRecordParam struct {
-	OwnerID      int64  `json:"-"`
+	OwnerID int64 `json:"-"`
+	// PersonID 为正时直接使用；否则按姓名与备注匹配，找不到就新建亲友。
 	PersonID     int64  `json:"personId"`
 	PersonName   string `json:"personName"`
 	PersonRemark string `json:"personRemark"`
@@ -168,7 +168,6 @@ func (p *CreateRecordParam) Check() error {
 	return nil
 }
 
-// UpdateRecordParam 是完整更新：id 来自 query，其余字段来自 body。
 type UpdateRecordParam struct {
 	ID         int64  `json:"-"`
 	OwnerID    int64  `json:"-"`
@@ -224,7 +223,6 @@ func (p *UpdateRecordParam) Check() error {
 	return nil
 }
 
-// GetRecordParam 用于详情与删除。
 type GetRecordParam struct {
 	ID      int64 `json:"id"`
 	OwnerID int64 `json:"-"`
@@ -250,18 +248,17 @@ func (p *GetRecordParam) Check() error {
 	return nil
 }
 
-// SearchRecordParam 统一承载总账、礼簿详情、亲友详情三种视图的筛选。
-// From/To 为闭区间日期；Keyword 匹配备注、事情与亲友姓名、备注、拼音。
 type SearchRecordParam struct {
-	OwnerID   int64               `json:"-"`
-	RecordIDs []int64             `json:"recordIds"`
-	PersonID  int64               `json:"personId"`
-	BookID    int64               `json:"bookId"`
-	Direction string              `json:"direction"`
-	From      string              `json:"from"`
-	To        string              `json:"to"`
-	Keyword   string              `json:"keyword"`
-	Filter    *modelfilter.Filter `json:"filter"`
+	OwnerID   int64   `json:"-"`
+	RecordIDs []int64 `json:"recordIds"`
+	PersonID  int64   `json:"personId"`
+	BookID    int64   `json:"bookId"`
+	Direction string  `json:"direction"`
+	// From/To 为闭区间日期，格式 YYYY-MM-DD。
+	From    string              `json:"from"`
+	To      string              `json:"to"`
+	Keyword string              `json:"keyword"`
+	Filter  *modelfilter.Filter `json:"filter"`
 }
 
 func (p *SearchRecordParam) Serialize() *SearchRecordParam {
@@ -308,7 +305,6 @@ func (p *SearchRecordParam) Check() error {
 	return nil
 }
 
-// StatRecordParam 与 SearchRecordParam 同一套筛选口径，另按 GroupBy 分组；PersonIDs/BookIDs 用于批量取合计。
 type StatRecordParam struct {
 	OwnerID   int64   `json:"-"`
 	PersonID  int64   `json:"personId"`
@@ -319,7 +315,8 @@ type StatRecordParam struct {
 	From      string  `json:"from"`
 	To        string  `json:"to"`
 	Keyword   string  `json:"keyword"`
-	GroupBy   string  `json:"groupBy"`
+	// GroupBy 为空表示不分组；PersonIDs/BookIDs 用于批量取合计。
+	GroupBy string `json:"groupBy"`
 }
 
 func (p *StatRecordParam) Serialize() *StatRecordParam {
@@ -362,20 +359,23 @@ func (p *StatRecordParam) Check() error {
 
 // checkDateBound 被 SearchRecordParam 与 StatRecordParam 共用，两者筛选口径必须一致。
 func checkDateBound(from, to string) error {
-	if from != "" {
-		if _, err := utils.ParseDate(from); err != nil {
-			return fmt.Errorf("开始日期格式应为 YYYY-MM-DD")
-		}
+	if err := checkOptionalDate(from, "开始日期格式应为 YYYY-MM-DD"); err != nil {
+		return err
 	}
-	if to != "" {
-		if _, err := utils.ParseDate(to); err != nil {
-			return fmt.Errorf("结束日期格式应为 YYYY-MM-DD")
-		}
+	return checkOptionalDate(to, "结束日期格式应为 YYYY-MM-DD")
+}
+
+func checkOptionalDate(value, invalidMsg string) error {
+	if value == "" {
+		return nil
+	}
+	_, err := utils.ParseDate(value)
+	if err != nil {
+		return fmt.Errorf("%s", invalidMsg)
 	}
 	return nil
 }
 
-// RecordView 是记录的读出口；亲友与礼簿名称由 service 批量补齐。
 type RecordView struct {
 	ID                int64  `json:"id"`
 	PersonID          int64  `json:"personId"`
@@ -393,18 +393,48 @@ type RecordView struct {
 	UpdatedAt         int64  `json:"updatedAt"`
 }
 
-// RecordSummary 是筛选结果的汇总，金额单位为分。
 type RecordSummary struct {
+	// 金额单位为分。
 	Count   int64 `json:"count"`
 	InCent  int64 `json:"inCent"`
 	OutCent int64 `json:"outCent"`
 }
 
-// RecordStat 是 StatRecord 的一行分组结果；GroupID 是分组列的值，不分组时为 0。
 type RecordStat struct {
+	// GroupID 是分组列的值，不分组时为 0。
 	GroupID     int64  `gorm:"column:group_id" json:"groupId"`
 	RecordCount int64  `gorm:"column:record_count" json:"recordCount"`
 	InCent      int64  `gorm:"column:in_cent" json:"inCent"`
 	OutCent     int64  `gorm:"column:out_cent" json:"outCent"`
 	LastOn      string `gorm:"column:last_on" json:"lastOn"`
+}
+
+type AssertBookPersonParam struct {
+	OwnerID         int64 `json:"-"`
+	BookID          int64 `json:"bookId"`
+	PersonID        int64 `json:"personId"`
+	ExcludeRecordID int64 `json:"excludeRecordId"`
+}
+
+func (p *AssertBookPersonParam) Serialize() *AssertBookPersonParam {
+	if p == nil {
+		return &AssertBookPersonParam{}
+	}
+	return p
+}
+
+func (p *AssertBookPersonParam) Check() error {
+	if p == nil {
+		return fmt.Errorf("请求参数为空")
+	}
+	if p.OwnerID <= 0 {
+		return fmt.Errorf("ownerID must be positive")
+	}
+	if p.BookID <= 0 {
+		return fmt.Errorf("bookID must be positive")
+	}
+	if p.PersonID <= 0 {
+		return fmt.Errorf("personID must be positive")
+	}
+	return nil
 }

@@ -36,7 +36,7 @@ const (
 	FilterQuerySortBy    = "sort_by"
 	FilterQuerySortField = "sort_field"
 
-	// FilterDefaultLimit 是 SetDefault 的默认页大小。
+	// FilterDefaultLimit 是 Filter.Serialize 的默认页大小。
 	FilterDefaultLimit int64 = 10
 	// FilterNilLimit 是 AddFilterWithDefault 收到 nil filter 时的兜底条数。
 	FilterNilLimit int64 = 200
