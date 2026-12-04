@@ -1,7 +1,7 @@
 import { onMounted, onUnmounted } from 'vue'
 
 export interface WebHotkeyHandlers {
-  entry: () => void
+  entry?: () => void
   escape: () => void
 }
 
@@ -12,7 +12,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || element.isContentEditable
 }
 
-/** 全局快捷键：N 记一笔，Esc 关闭浮层。只在 H5 壳层注册。 */
+/** 快捷键：N 记一笔（仅注册了 entry 的页面生效，即总账），Esc 关闭浮层。只在 H5 壳层注册。 */
 export function useWebHotkeys(handlers: WebHotkeyHandlers, isActive?: () => boolean): void {
   function onKeydown(event: KeyboardEvent): void {
     if (isActive && !isActive()) return
@@ -22,7 +22,7 @@ export function useWebHotkeys(handlers: WebHotkeyHandlers, isActive?: () => bool
     }
     const modifier = event.metaKey || event.ctrlKey || event.altKey
     if (isTypingTarget(event.target) || modifier) return
-    if (event.key.toLowerCase() === 'n') {
+    if (event.key.toLowerCase() === 'n' && handlers.entry) {
       event.preventDefault()
       handlers.entry()
     }

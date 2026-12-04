@@ -81,10 +81,6 @@ onMounted(() => {
           <WebIcon name="trash" />
           删除
         </button>
-        <button class="web-btn web-btn--primary" type="button" @click="ui.openEntry({ personId })">
-          <WebIcon name="plus" />
-          记一笔
-        </button>
       </template>
     </PageHead>
 

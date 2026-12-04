@@ -12,14 +12,15 @@ import { useWebHotkeys } from '@/web/composables/useWebHotkeys'
 // 页面 query（如 id）会作为属性透传进来，外壳是多根节点，不继承。
 defineOptions({ inheritAttrs: false })
 
-withDefaults(defineProps<{ nav: string; title: string; crumbs?: string }>(), { crumbs: '' })
+const props = withDefaults(defineProps<{ nav: string; title: string; crumbs?: string }>(), { crumbs: '' })
 
 const ui = useWebUiStore()
 const root = ref<HTMLElement | null>(null)
 
+// 记一笔只在总账，快捷键 N 也只在总账生效。
 useWebHotkeys(
   {
-    entry: () => ui.openEntry(),
+    entry: props.nav === 'ledger' ? () => ui.openEntry() : undefined,
     escape: () => ui.close(),
   },
   () => Boolean(root.value?.offsetParent),

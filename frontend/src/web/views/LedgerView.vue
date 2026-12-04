@@ -71,6 +71,10 @@ onBeforeUnmount(() => {
 <template>
   <PageHead title="总账" meta="所有礼簿合并，收送都在这里">
     <template #tools>
+      <button class="web-btn web-btn--primary" type="button" @click="ui.openEntry()">
+        <WebIcon name="plus" :size="16" />
+        记一笔
+      </button>
       <button class="web-btn" type="button" @click="exportOpen = true">
         <WebIcon name="download" :size="16" />
         导出
@@ -78,10 +82,6 @@ onBeforeUnmount(() => {
       <button class="web-btn" type="button" @click="goWeb('/sub-web/recognize')">
         <WebIcon name="scan" :size="16" />
         识别礼簿
-      </button>
-      <button class="web-btn web-btn--primary" type="button" @click="ui.openEntry()">
-        <WebIcon name="plus" :size="16" />
-        记一笔
       </button>
     </template>
   </PageHead>

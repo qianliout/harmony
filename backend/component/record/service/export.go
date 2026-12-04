@@ -6,7 +6,6 @@ import (
 	"encoding/csv"
 	"fmt"
 	"strconv"
-	"time"
 
 	"harmony/infra/consts"
 	modelfilter "harmony/infra/model/filter"
@@ -34,7 +33,7 @@ func (s *RecordSrv) ExportRecordCSV(ctx context.Context, param *record.SearchRec
 	buf.Write([]byte{0xEF, 0xBB, 0xBF})
 	writer := csv.NewWriter(&buf)
 	header := []string{
-		"记录ID", "日期", "方向", "亲友姓名", "亲友备注", "礼簿", "事情", "金额(元)", "备注", "创建时间", "更新时间",
+		"记录ID", "日期", "方向", "亲友姓名", "亲友备注", "礼簿", "事情", "金额(元)", "备注",
 	}
 	if err := writer.Write(header); err != nil {
 		s.log.Error(ctx).Err(err).Msg("write csv header failed")
@@ -51,8 +50,6 @@ func (s *RecordSrv) ExportRecordCSV(ctx context.Context, param *record.SearchRec
 			item.Matter,
 			centToYuan(item.AmountCent),
 			item.Note,
-			formatMillis(item.CreatedAt),
-			formatMillis(item.UpdatedAt),
 		}
 		if err := writer.Write(row); err != nil {
 			s.log.Error(ctx).Err(err).Int64("recordID", item.ID).Msg("write csv row failed")
@@ -85,11 +82,4 @@ func centToYuan(cent int64) string {
 		cent = -cent
 	}
 	return fmt.Sprintf("%s%d.%02d", sign, cent/100, cent%100)
-}
-
-func formatMillis(ms int64) string {
-	if ms <= 0 {
-		return ""
-	}
-	return time.UnixMilli(ms).In(time.Local).Format("2006-01-02 15:04:05")
 }
