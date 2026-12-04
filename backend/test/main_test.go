@@ -1,5 +1,5 @@
 // Package test 是 harmony service 层的集成测试。
-// 每个用例在独立事务里执行并回滚，TestMain 连接 MySQL 测试库并执行 schema 快照。
+// 默认用临时 SQLite；设置 HARMONY_DATABASE_DRIVER=mysql 时可连 MySQL 测试库。
 package test
 
 import (
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -31,53 +32,77 @@ import (
 	"harmony/migrate"
 )
 
-var testDB *gorm.DB
+var (
+	testDB     *gorm.DB
+	testDriver string
+)
 
 func TestMain(m *testing.M) {
-	if err := setupTestDB(); err != nil {
-		fmt.Fprintf(os.Stderr, "setup test database: %v\n", err)
+	dir, err := os.MkdirTemp("", "harmony-test-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "create temp dir: %v\n", err)
 		os.Exit(1)
 	}
-	os.Exit(m.Run())
+	if err := setupTestDB(dir); err != nil {
+		fmt.Fprintf(os.Stderr, "setup test database: %v\n", err)
+		_ = os.RemoveAll(dir)
+		os.Exit(1)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }
 
-func setupTestDB() error {
+func setupTestDB(dir string) error {
 	cfg := config.Default().Database
-	cfg.Name = "harmony_test"
-	if v, ok := os.LookupEnv("HARMONY_DATABASE_HOST"); ok {
-		cfg.Host = v
+	cfg.Driver = consts.DBDriverSQLite
+	cfg.Path = filepath.Join(dir, "harmony-test.db")
+	if v, ok := os.LookupEnv("HARMONY_DATABASE_DRIVER"); ok && v != "" {
+		cfg.Driver = v
 	}
-	if v, ok := os.LookupEnv("HARMONY_DATABASE_PORT"); ok {
-		if port, err := parsePort(v); err == nil {
-			cfg.Port = port
+	if cfg.Driver == consts.DBDriverMySQL {
+		cfg.Name = "harmony_test"
+		if v, ok := os.LookupEnv("HARMONY_DATABASE_HOST"); ok {
+			cfg.Host = v
 		}
-	}
-	if v, ok := os.LookupEnv("HARMONY_DATABASE_USER"); ok {
-		cfg.User = v
-	}
-	if v, ok := os.LookupEnv("HARMONY_DATABASE_PASSWORD"); ok {
-		cfg.Password = v
-	}
-	if v, ok := os.LookupEnv("HARMONY_TEST_DATABASE_NAME"); ok {
-		cfg.Name = v
+		if v, ok := os.LookupEnv("HARMONY_DATABASE_PORT"); ok {
+			if port, err := parsePort(v); err == nil {
+				cfg.Port = port
+			}
+		}
+		if v, ok := os.LookupEnv("HARMONY_DATABASE_USER"); ok {
+			cfg.User = v
+		}
+		if v, ok := os.LookupEnv("HARMONY_DATABASE_PASSWORD"); ok {
+			cfg.Password = v
+		}
+		if v, ok := os.LookupEnv("HARMONY_TEST_DATABASE_NAME"); ok {
+			cfg.Name = v
+		}
 	}
 	database, err := rdb.Open(cfg.ToRDB())
 	if err != nil {
-		return fmt.Errorf("open mysql test database: %w", err)
+		return fmt.Errorf("open test database: %w", err)
 	}
 	db := database.Get()
-	// 测试库不考虑兼容：先丢表再执行全量快照，避免旧结构挡住 IF NOT EXISTS。
-	for _, table := range []string{"recognize_task", "record", "book", "person", "app_user"} {
-		if err := db.Exec("DROP TABLE IF EXISTS " + table).Error; err != nil {
-			return fmt.Errorf("drop table %s: %w", table, err)
+	if cfg.Driver == consts.DBDriverMySQL {
+		for _, table := range []string{"recognize_task", "record", "book", "person", "app_user"} {
+			if err := db.Exec("DROP TABLE IF EXISTS " + table).Error; err != nil {
+				return fmt.Errorf("drop table %s: %w", table, err)
+			}
 		}
 	}
-	for _, statement := range migrate.Statements() {
+	statements, err := migrate.Statements(cfg.Driver)
+	if err != nil {
+		return err
+	}
+	for _, statement := range statements {
 		if err := db.Exec(statement).Error; err != nil {
 			return fmt.Errorf("exec schema statement: %w", err)
 		}
 	}
 	testDB = db
+	testDriver = cfg.Driver
 	return nil
 }
 
@@ -114,7 +139,7 @@ func newHarness(t *testing.T) *harness {
 		}
 	})
 
-	database := rdb.New(tx, "mysql")
+	database := rdb.New(tx, testDriver)
 	h := &harness{
 		t:         t,
 		ctx:       middleware.WithOwner(context.Background(), consts.LocalOwnerID),

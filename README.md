@@ -1,6 +1,6 @@
 # 人情往来账本
 
-把多本纸质人情礼簿数字化成一份电子总账：能记、能查、能改。后端 Go + Gin + GORM + MySQL（纯 Go 驱动），前端 uni-app（Vue 3 + TypeScript），识别走阿里云百炼通义千问视觉模型（默认 qwen3-vl-plus）。
+把多本纸质人情礼簿数字化成一份电子总账：能记、能查、能改。后端 Go + Gin + GORM，数据库默认 SQLite，可配置切换 MySQL（均为纯 Go 驱动）；前端 uni-app（Vue 3 + TypeScript），识别走阿里云百炼通义千问视觉模型（默认 qwen3-vl-plus）。
 
 需求见 [docs/project/需求.md](docs/project/需求.md)，实施方案见 [docs/project/方案.md](docs/project/方案.md)。
 
@@ -16,16 +16,15 @@
 ## 环境
 
 - Go 1.25+，构建不需要 CGO。
-- MySQL 8+，本机默认 `127.0.0.1:3306`，库名 `harmony`（测试库 `harmony_test`）。
+- 默认 SQLite；可选 MySQL 8+。
 - pnpm 12+；Node 由 pnpm 按 `frontend/package.json` 的 `devEngines.runtime` 自动下载。
 - 本机默认：后端 `127.0.0.1:8080`，H5 开发 `http://localhost:5173`。
 
 ## 初始化与启动
 
-先准备 MySQL 空库，再本机一键部署（构建 H5 与二进制 → migrate → 后台启动 → 健康检查），完成后打开 http://127.0.0.1:8080：
+本机一键部署（构建 H5 与二进制 → migrate → 后台启动 → 健康检查），完成后打开 http://127.0.0.1:8080：
 
 ```bash
-mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS harmony CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 ./deploy/local.sh                   # 构建并启动；已在运行则先停止
 ./deploy/local.sh start --no-build  # 跳过构建，用现有二进制启动
 ./deploy/local.sh restart           # 不构建，直接重启
@@ -35,48 +34,63 @@ mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS harmony CHARACTER SET utf8mb4 
 pid 与日志在 `backend/data/harmony.pid`、`backend/data/harmony.log`。开发时分别启动后端与 H5：
 
 ```bash
-make -C backend migrate          # 按 backend/migrate/mysql/schema.sql 建表，可重复执行
+make -C backend migrate          # 按配置驱动建表，可重复执行
 make -C backend run              # 启动后端
 cd frontend && pnpm install && pnpm dev:h5   # 启动 H5，/api 代理到 8080
 ```
 
-改表结构时直接改快照后执行 `harmony migrate`。
+改表结构时同时改 `backend/migrate/sqlite/schema.sql` 与 `backend/migrate/mysql/schema.sql`，再执行 migrate。SQLite 字段变化大时可备份后删除 `backend/data/harmony.db*` 重建。
 
 ## 配置
 
-`backend/configs/config-local.yaml` 只写非机密配置（server、database、storage、recognize）。识别的 API Key 只放环境变量；数据库密码也可用环境变量覆盖：
+`backend/configs/config-local.yaml` 里用 `database.driver` 切换后端：
+
+```yaml
+database:
+  driver: "sqlite"          # 或 "mysql"
+  path: "data/harmony.db"   # sqlite
+  host: "127.0.0.1"         # mysql
+  port: 3306
+  user: "root"
+  password: ""
+  name: "harmony"
+```
+
+识别的 API Key 只放环境变量：
 
 ```bash
 export DASHSCOPE_API_KEY=sk-...   # 或 HARMONY_RECOGNIZE_API_KEY / ALI_BAILIAN_API_KEY
-export HARMONY_DATABASE_PASSWORD=...
 ```
+
+也可用 `HARMONY_DATABASE_DRIVER` 等环境变量覆盖数据库配置。
 
 ## 交付
 
 ```bash
 make release                      # 本机单二进制，内置 H5
 ./backend/bin/harmony -config backend/configs/config-local.yaml
-# 备份请用 mysqldump，或参考 deploy/backup.sh
+./backend/bin/harmony backup -config backend/configs/config-local.yaml   # 仅 sqlite：VACUUM INTO
+# mysql 备份见 deploy/backup.sh（mysqldump）
 ```
 
 ## 验证
 
 ```bash
-# 需可连 MySQL，并已建库 harmony_test
-mysql -uroot -p -e "CREATE DATABASE IF NOT EXISTS harmony_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 cd backend && CGO_ENABLED=0 go build ./... && go vet ./... && go test ./test -count=1
+# 可选：HARMONY_DATABASE_DRIVER=mysql HARMONY_DATABASE_PASSWORD=root go test ./test -count=1
 cd frontend && pnpm build         # vue-tsc + H5 + 小程序
 ```
 
-`backend/test` 使用 MySQL 事务回滚隔离，覆盖礼簿、亲友（姓名唯一）、记录（收送规则、礼簿内同人禁止、筛选与合计）、识别批量写入（写入前重名校验）。
+`backend/test` 默认临时 SQLite 文件；可切 MySQL 测试库。覆盖礼簿、亲友（姓名唯一）、记录（收送规则、礼簿内同人禁止）、识别批量写入。
 
 ## 目录
 
 ```text
 backend/
-├── cmd/harmony/          服务入口与 migrate 子命令
+├── cmd/harmony/          服务入口与 migrate/backup 子命令
 ├── component/<领域>/      api / service / store 三层：person、book、record、recognize、health
 ├── infra/                 consts、logger、response、rdb、middleware、model、utils
+├── migrate/sqlite/        SQLite 全量建表快照
 ├── migrate/mysql/         MySQL 全量建表快照
 ├── configs/               本机配置
 ├── test/                  service 集成测试

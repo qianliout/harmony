@@ -17,6 +17,7 @@ type Config struct {
 	Database  DatabaseConfig  `yaml:"database"`
 	Storage   StorageConfig   `yaml:"storage"`
 	Recognize RecognizeConfig `yaml:"recognize"`
+	Backup    BackupConfig    `yaml:"backup"`
 }
 
 type ServerConfig struct {
@@ -25,7 +26,10 @@ type ServerConfig struct {
 	Mode string `yaml:"mode"`
 }
 
+// DatabaseConfig：driver=sqlite 时用 path；driver=mysql 时用 host/port/user/password/name。
 type DatabaseConfig struct {
+	Driver   string `yaml:"driver"`
+	Path     string `yaml:"path"`
 	Host     string `yaml:"host"`
 	Port     int64  `yaml:"port"`
 	User     string `yaml:"user"`
@@ -36,6 +40,8 @@ type DatabaseConfig struct {
 // ToRDB 转成 rdb 连接参数。
 func (c DatabaseConfig) ToRDB() rdb.Config {
 	return rdb.Config{
+		Driver:   c.Driver,
+		Path:     c.Path,
 		Host:     c.Host,
 		Port:     c.Port,
 		User:     c.User,
@@ -59,18 +65,25 @@ type RecognizeConfig struct {
 	DailyLimit     int64   `yaml:"dailyLimit"`
 }
 
+type BackupConfig struct {
+	Dir      string `yaml:"dir"`
+	KeepDays int    `yaml:"keepDays"`
+}
+
 // Global 是全局配置，由 Load 填充。
 var Global = Default()
 
-// Default 返回默认配置：本机开发只监听 127.0.0.1:8080，数据存 MySQL harmony 库。
+// Default 返回默认配置：本机开发只监听 127.0.0.1:8080，默认 SQLite。
 func Default() *Config {
 	return &Config{
 		Server: ServerConfig{Host: "127.0.0.1", Port: 8080, Mode: consts.ServerModeDebug},
 		Database: DatabaseConfig{
+			Driver:   consts.DBDriverSQLite,
+			Path:     "data/harmony.db",
 			Host:     "127.0.0.1",
 			Port:     3306,
 			User:     "root",
-			Password: "root",
+			Password: "",
 			Name:     "harmony",
 		},
 		Storage: StorageConfig{UploadDir: "data/uploads"},
@@ -83,6 +96,7 @@ func Default() *Config {
 			HighResolution: true,
 			DailyLimit:     100,
 		},
+		Backup: BackupConfig{Dir: "data/backups", KeepDays: 7},
 	}
 }
 
@@ -124,17 +138,28 @@ func (cfg *Config) Validate() error {
 	if !consts.ValidServerMode(cfg.Server.Mode) {
 		return fmt.Errorf("unsupported server mode %q", cfg.Server.Mode)
 	}
-	if strings.TrimSpace(cfg.Database.Host) == "" {
-		return fmt.Errorf("database host is empty")
+	cfg.Database.Driver = strings.ToLower(strings.TrimSpace(cfg.Database.Driver))
+	if !consts.ValidDBDriver(cfg.Database.Driver) {
+		return fmt.Errorf("unsupported database driver %q", cfg.Database.Driver)
 	}
-	if cfg.Database.Port <= 0 || cfg.Database.Port > 65535 {
-		return fmt.Errorf("database port must be in 1..65535, got %d", cfg.Database.Port)
-	}
-	if strings.TrimSpace(cfg.Database.User) == "" {
-		return fmt.Errorf("database user is empty")
-	}
-	if strings.TrimSpace(cfg.Database.Name) == "" {
-		return fmt.Errorf("database name is empty")
+	switch cfg.Database.Driver {
+	case consts.DBDriverSQLite:
+		if strings.TrimSpace(cfg.Database.Path) == "" {
+			return fmt.Errorf("database path is empty")
+		}
+	case consts.DBDriverMySQL:
+		if strings.TrimSpace(cfg.Database.Host) == "" {
+			return fmt.Errorf("database host is empty")
+		}
+		if cfg.Database.Port <= 0 || cfg.Database.Port > 65535 {
+			return fmt.Errorf("database port must be in 1..65535, got %d", cfg.Database.Port)
+		}
+		if strings.TrimSpace(cfg.Database.User) == "" {
+			return fmt.Errorf("database user is empty")
+		}
+		if strings.TrimSpace(cfg.Database.Name) == "" {
+			return fmt.Errorf("database name is empty")
+		}
 	}
 	if cfg.Storage.UploadDir == "" {
 		return fmt.Errorf("storage uploadDir is empty")
@@ -145,6 +170,9 @@ func (cfg *Config) Validate() error {
 	if cfg.Recognize.DailyLimit < 0 {
 		return fmt.Errorf("recognize dailyLimit must be non-negative")
 	}
+	if cfg.Backup.KeepDays < 0 {
+		return fmt.Errorf("backup keepDays must be non-negative")
+	}
 	return nil
 }
 
@@ -152,6 +180,8 @@ func applyEnv(cfg *Config) {
 	envStr("SERVER_HOST", &cfg.Server.Host)
 	envInt("SERVER_PORT", &cfg.Server.Port)
 	envStr("SERVER_MODE", &cfg.Server.Mode)
+	envStr("HARMONY_DATABASE_DRIVER", &cfg.Database.Driver)
+	envStr("HARMONY_DATABASE_PATH", &cfg.Database.Path)
 	envStr("HARMONY_DATABASE_HOST", &cfg.Database.Host)
 	envInt("HARMONY_DATABASE_PORT", &cfg.Database.Port)
 	envStr("HARMONY_DATABASE_USER", &cfg.Database.User)
@@ -169,6 +199,7 @@ func applyEnv(cfg *Config) {
 		envStr("ALI_BAILIAN_API_KEY", &cfg.Recognize.APIKey)
 	}
 	envInt("HARMONY_RECOGNIZE_TIMEOUT_SECONDS", &cfg.Recognize.TimeoutSeconds)
+	envStr("HARMONY_BACKUP_DIR", &cfg.Backup.Dir)
 }
 
 func envStr(key string, dst *string) {

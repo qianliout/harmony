@@ -3,11 +3,14 @@ server:
   port: 8080
   mode: "debug"
 
+# driver: sqlite | mysql；本机默认 sqlite。切 MySQL 时改 driver 并填 host/port/user/password/name。
 database:
+  driver: "sqlite"
+  path: "data/harmony.db"
   host: "127.0.0.1"
   port: 3306
   user: "root"
-  password: "root"
+  password: ""
   name: "harmony"
 
 storage:
@@ -23,3 +26,7 @@ recognize:
   temperature: 0
   highResolution: true
   dailyLimit: 100
+
+backup:
+  dir: "data/backups"
+  keepDays: 7

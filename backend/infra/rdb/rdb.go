@@ -1,21 +1,27 @@
-// Package rdb 提供 MySQL 连接与事务封装，DAL 通过 rdb.Get() 使用。
+// Package rdb 提供 SQLite / MySQL 连接与事务封装，DAL 通过 rdb.Get() 使用。
 package rdb
 
 import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	gormlogger "gorm.io/gorm/logger"
+
+	"harmony/infra/consts"
 )
 
-const driverName = "mysql"
-
-// Config 是打开 MySQL 连接所需的参数。
+// Config 是打开数据库连接所需的参数；Driver 决定走哪套字段。
 type Config struct {
+	Driver   string
+	Path     string
 	Host     string
 	Port     int64
 	User     string
@@ -23,8 +29,8 @@ type Config struct {
 	Name     string
 }
 
-// DSN 生成 go-sql-driver/mysql 连接串。
-func (c Config) DSN() string {
+// MySQLDSN 生成 go-sql-driver/mysql 连接串。
+func (c Config) MySQLDSN() string {
 	user := url.UserPassword(c.User, c.Password).String()
 	addr := fmt.Sprintf("%s:%d", c.Host, c.Port)
 	query := url.Values{}
@@ -39,16 +45,67 @@ func (c Config) DSN() string {
 
 // RDB 是 DAL 层唯一的数据库入口。
 type RDB struct {
-	db     *gorm.DB
-	driver string
+	db          *gorm.DB
+	driver      string
+	path        string
+	journalMode string
 }
 
-// Open 打开 MySQL 连接。
+// Open 按 Driver 打开 SQLite 或 MySQL。
 func Open(cfg Config) (*RDB, error) {
+	driver := strings.ToLower(strings.TrimSpace(cfg.Driver))
+	switch driver {
+	case consts.DBDriverSQLite:
+		return openSQLite(cfg.Path)
+	case consts.DBDriverMySQL:
+		return openMySQL(cfg)
+	default:
+		return nil, fmt.Errorf("unsupported database driver %q", cfg.Driver)
+	}
+}
+
+func openSQLite(path string) (*RDB, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, fmt.Errorf("database path is empty")
+	}
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return nil, fmt.Errorf("create database dir: %w", err)
+		}
+	}
+	dsn := "file:" + path +
+		"?_pragma=journal_mode(WAL)" +
+		"&_pragma=busy_timeout(5000)" +
+		"&_pragma=foreign_keys(0)" +
+		"&_pragma=synchronous(NORMAL)" +
+		"&_txlock=immediate"
+	gdb, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{
+		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		return nil, fmt.Errorf("database handle: %w", err)
+	}
+	sqlDB.SetMaxOpenConns(4)
+	sqlDB.SetMaxIdleConns(4)
+	sqlDB.SetConnMaxLifetime(0)
+
+	var journalMode string
+	if err := gdb.Raw("PRAGMA journal_mode").Scan(&journalMode).Error; err != nil {
+		return nil, fmt.Errorf("check journal mode: %w", err)
+	}
+	return &RDB{db: gdb, driver: consts.DBDriverSQLite, path: path, journalMode: journalMode}, nil
+}
+
+func openMySQL(cfg Config) (*RDB, error) {
 	if cfg.Host == "" || cfg.Port <= 0 || cfg.User == "" || cfg.Name == "" {
 		return nil, fmt.Errorf("database host/port/user/name is required")
 	}
-	gdb, err := gorm.Open(mysql.Open(cfg.DSN()), &gorm.Config{
+	gdb, err := gorm.Open(mysql.Open(cfg.MySQLDSN()), &gorm.Config{
 		Logger: gormlogger.Default.LogMode(gormlogger.Silent),
 	})
 	if err != nil {
@@ -68,7 +125,7 @@ func Open(cfg Config) (*RDB, error) {
 		_ = sqlDB.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
-	return &RDB{db: gdb, driver: driverName}, nil
+	return &RDB{db: gdb, driver: consts.DBDriverMySQL}, nil
 }
 
 // New 用已有连接构造 RDB；测试传入事务句柄后，嵌套的 Transaction 走 savepoint，随外层回滚。
@@ -82,6 +139,25 @@ func (r *RDB) Get() *gorm.DB {
 
 func (r *RDB) Driver() string {
 	return r.driver
+}
+
+func (r *RDB) Path() string {
+	return r.path
+}
+
+// JournalMode 返回 SQLite 启动时 PRAGMA journal_mode；MySQL 返回空串。
+func (r *RDB) JournalMode(ctx context.Context) (string, error) {
+	if r.driver != consts.DBDriverSQLite {
+		return "", nil
+	}
+	if r.journalMode != "" {
+		return r.journalMode, nil
+	}
+	var mode string
+	if err := r.db.WithContext(ctx).Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil {
+		return "", err
+	}
+	return mode, nil
 }
 
 func (r *RDB) Ping(ctx context.Context) error {

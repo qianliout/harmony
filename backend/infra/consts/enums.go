@@ -9,6 +9,16 @@ const (
 // LocalOwnerID 是本机单用户固定归属，所有请求按该 owner 处理。
 const LocalOwnerID int64 = 1
 
+// 数据库驱动：本机默认 sqlite，可通过配置切到 mysql。
+const (
+	DBDriverSQLite = "sqlite"
+	DBDriverMySQL  = "mysql"
+)
+
+func ValidDBDriver(v string) bool {
+	return v == DBDriverSQLite || v == DBDriverMySQL
+}
+
 // 方向：收（别人来我家）/ 送（我去别人家）。
 const (
 	DirectionIn  = "in"

@@ -1,6 +1,6 @@
 .PHONY: build run test lint migrate release-linux clean
 
-# 构建二进制；MySQL 使用纯 Go 驱动，不需要 CGO。
+# 构建二进制；SQLite / MySQL 均为纯 Go 驱动，不需要 CGO。
 build:
 	go build -o bin/harmony ./cmd/harmony
 
@@ -14,11 +14,11 @@ release-linux:
 run:
 	go run ./cmd/harmony -config configs/config-local.yaml
 
-# 新建/补齐 MySQL 表（快照全部 IF NOT EXISTS，可重复执行）。
+# 按配置驱动建表（默认 sqlite；可改 config 切 mysql）。
 migrate:
 	go run ./cmd/harmony migrate -config configs/config-local.yaml
 
-# 运行测试（连接 MySQL 库 harmony_test，可用环境变量覆盖）。
+# 运行测试（默认临时 SQLite；HARMONY_DATABASE_DRIVER=mysql 可切 MySQL）。
 test:
 	go test ./... -count=1
 
