@@ -294,3 +294,233 @@
   font-weight: 600;
   box-shadow: 0 1px 4px rgba(74, 50, 30, 0.1);
 }
+
+/* 家庭页：放全局，避免部分基础库对页级 wxss 背景色偶发不生效 */
+.fam-hero {
+  margin: var(--sp-3) 0 var(--sp-4);
+  padding: var(--sp-5) var(--sp-4);
+  border-radius: var(--r-l);
+  background: var(--c-primary);
+  background-image: linear-gradient(145deg, var(--c-primary) 0%, var(--c-primary-dark) 100%);
+  box-shadow: var(--shadow-float);
+}
+
+.fam-hero--empty {
+  background: var(--c-primary-dark);
+  background-image: linear-gradient(145deg, var(--c-primary-dark) 0%, var(--c-ink-1) 100%);
+}
+
+.fam-hero__name {
+  display: block;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--c-on-primary);
+}
+
+.fam-hero__desc {
+  display: block;
+  margin-top: var(--sp-2);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--c-on-primary-2);
+}
+
+.fam-hero__invite {
+  display: flex;
+  align-items: center;
+  margin-top: var(--sp-4);
+  padding: 10px 12px;
+  border-radius: var(--r-s);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.fam-hero__invite-label {
+  font-size: 12px;
+  color: var(--c-on-primary-2);
+  margin-right: 8px;
+}
+
+.fam-hero__invite-code {
+  flex: 1;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  color: var(--c-on-primary);
+}
+
+.fam-hero__invite-action {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-on-primary);
+}
+
+.fam-gate {
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-5);
+}
+
+.fam-gate__body {
+  margin-top: var(--sp-3);
+}
+
+.fam-gate__input {
+  width: 100%;
+  margin-bottom: var(--sp-3);
+}
+
+.fam-gate__btn {
+  width: 100%;
+}
+
+.fam-section {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: var(--sp-3);
+  padding: 0 2px;
+}
+
+.fam-section__title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--c-ink-1);
+}
+
+.fam-section__meta {
+  font-size: 12px;
+  color: var(--c-ink-3);
+}
+
+.fam-empty {
+  padding: var(--sp-7) var(--sp-4);
+  text-align: center;
+}
+
+.fam-empty__title {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--c-ink-1);
+}
+
+.fam-empty__desc {
+  display: block;
+  margin-top: var(--sp-2);
+  font-size: 13px;
+  color: var(--c-ink-3);
+}
+
+.fam-list {
+  padding-bottom: var(--sp-4);
+}
+
+.fam-item {
+  margin-bottom: var(--sp-3);
+  overflow: hidden;
+}
+
+.fam-item--current {
+  box-shadow: var(--shadow-card), 0 0 0 1px var(--c-primary-light);
+}
+
+.fam-item__top {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-4);
+}
+
+.fam-item__mark {
+  width: 40px;
+  height: 40px;
+  margin-right: var(--sp-3);
+  border-radius: var(--r-s);
+  background: var(--c-primary-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fam-item__mark-text {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--c-primary);
+}
+
+.fam-item__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.fam-item__row {
+  display: flex;
+  align-items: center;
+}
+
+.fam-item__name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--c-ink-1);
+  margin-right: var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.fam-item__meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--c-ink-3);
+}
+
+.fam-item__enter {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-primary);
+  margin-left: var(--sp-2);
+}
+
+.fam-item__code {
+  display: flex;
+  align-items: center;
+  margin: 0 var(--sp-4);
+  padding: 10px 12px;
+  border-radius: var(--r-s);
+  background: var(--c-fill);
+}
+
+.fam-item__code-label {
+  font-size: 12px;
+  color: var(--c-ink-3);
+  margin-right: 8px;
+}
+
+.fam-item__code-value {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--c-ink-1);
+}
+
+.fam-item__link {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-primary);
+  margin-left: 12px;
+}
+
+.fam-item__foot {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+}
+
+.fam-item__danger {
+  font-size: 12px;
+  color: var(--c-danger);
+}

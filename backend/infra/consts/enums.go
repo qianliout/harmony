@@ -51,13 +51,12 @@ func CategoryLabel(code string) string {
 
 // 字段长度上限，按字符计。
 const (
-	PersonNameMaxLen     = 32
-	PersonRemarkMaxLen   = 32
-	BookNameMaxLen       = 64
-	BookCategoryMaxLen   = 32
-	RecordMatterMaxLen   = 128
-	RecordNoteMaxLen     = 256
-	RecognizeErrorMaxLen = 500
+	PersonNameMaxLen   = 32
+	PersonRemarkMaxLen = 32
+	BookNameMaxLen     = 64
+	BookCategoryMaxLen = 32
+	RecordMatterMaxLen = 128
+	RecordNoteMaxLen   = 256
 )
 
 // PersonDisplaySep 连接姓名与备注，展示为「张三 · 村东」。
@@ -76,35 +75,6 @@ var (
 	BookSortFields   = map[string]bool{"": true, "id": true, "name": true, "created_at": true, "updated_at": true}
 	RecordSortFields = map[string]bool{"": true, "id": true, "occurred_on": true, "amount_cent": true, "created_at": true}
 )
-
-// 识别任务状态。
-const (
-	TaskStatusPending   = "pending"
-	TaskStatusRunning   = "running"
-	TaskStatusSucceeded = "succeeded"
-	TaskStatusFailed    = "failed"
-)
-
-// 识别出的姓名与已有亲友的匹配结果。
-const (
-	MatchStatusNone     = "none"
-	MatchStatusSingle   = "single"
-	MatchStatusMultiple = "multiple"
-)
-
-// 识别图片约束。
-const (
-	RecognizeImageMaxSize int64 = 5 << 20
-	RecognizeConcurrency        = 2
-
-	MIMEJPEG = "image/jpeg"
-	MIMEPNG  = "image/png"
-)
-
-var RecognizeImageExt = map[string]string{
-	MIMEJPEG: "jpg",
-	MIMEPNG:  "png",
-}
 
 // 错误 custom.reason。
 const (

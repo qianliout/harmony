@@ -18,7 +18,7 @@ import WebIcon from '@/web/components/WebIcon.vue'
 
 /** 同名歧义时后端在 data 里返回的候选亲友。 */
 interface PersonCandidate {
-  id: number
+  id: string | number
   name: string
   remark: string
 }
@@ -37,11 +37,11 @@ let suggestTimer: ReturnType<typeof setTimeout> | undefined
 
 const form = reactive({
   direction: 'in' as Direction,
-  personId: 0,
+  personId: 0 as string | number,
   personLabel: '',
   personQuery: '',
   personRemark: '',
-  bookId: 0,
+  bookId: 0 as string | number,
   matter: '',
   amountText: '',
   date: todayString(),
@@ -60,7 +60,7 @@ function applyBookDate(): void {
   if (book?.occurredOn) form.date = book.occurredOn
 }
 
-function choosePerson(person: { id: number; name: string; remark: string; displayName?: string }): void {
+function choosePerson(person: { id: string | number; name: string; remark: string; displayName?: string }): void {
   form.personId = person.id
   form.personLabel = person.displayName || (person.remark ? `${person.name} · ${person.remark}` : person.name)
   form.personQuery = form.personLabel

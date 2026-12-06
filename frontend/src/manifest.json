@@ -1,6 +1,6 @@
 {
   "name": "人情往来账本",
-  "appid": "",
+  "appid": "wx348e5ad03f9cd6ba",
   "description": "人情往来账本",
   "versionName": "0.1.0",
   "versionCode": "100",
@@ -13,12 +13,13 @@
   "mp-weixin": {
     "appid": "wx348e5ad03f9cd6ba",
     "setting": {
-      "urlCheck": true,
+      "urlCheck": false,
       "es6": true,
       "minified": true
     },
     "usingComponents": true,
-    "lazyCodeLoading": "requiredComponents"
+    "lazyCodeLoading": "requiredComponents",
+    "cloudfunctionRoot": "cloudfunctions/"
   },
   "vueVersion": "3"
 }

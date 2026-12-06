@@ -2,17 +2,25 @@
 import { computed } from 'vue'
 
 import { avatarColor } from '@/styles/palette'
+import type { EntityId } from '@/api/types'
 
 const props = withDefaults(
   defineProps<{
     name: string
-    id: number
+    id: EntityId
     size?: number
   }>(),
   { size: 40 },
 )
 
-const colors = computed(() => avatarColor(props.id))
+function colorSeed(id: EntityId): number {
+  if (typeof id === 'number') return id
+  let hash = 0
+  for (let i = 0; i < id.length; i += 1) hash = (hash * 31 + id.charCodeAt(i)) | 0
+  return Math.abs(hash)
+}
+
+const colors = computed(() => avatarColor(colorSeed(props.id)))
 const initial = computed(() => (props.name ? Array.from(props.name)[0] : '?'))
 const fontSize = computed(() => Math.round(props.size * 0.4))
 </script>

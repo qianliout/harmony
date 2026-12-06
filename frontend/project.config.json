@@ -1,4 +1,6 @@
 {
+  "miniprogramRoot": "dist/build/mp-weixin/",
+  "srcMiniprogramRoot": "dist/build/mp-weixin/",
   "setting": {
     "es6": true,
     "postcss": true,
@@ -11,7 +13,8 @@
       "disablePlugins": [],
       "outputPath": ""
     },
-    "useCompilerPlugins": false
+    "useCompilerPlugins": false,
+    "urlCheck": false
   },
   "compileType": "miniprogram",
   "simulatorPluginLibVersion": {},
@@ -19,6 +22,7 @@
     "ignore": [],
     "include": []
   },
-  "appid": "wx91643644a7efaf6b",
+  "appid": "wx348e5ad03f9cd6ba",
+  "projectname": "人情往来账本",
   "editorSetting": {}
 }

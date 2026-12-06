@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import PersonAvatar from '@/components/PersonAvatar.vue'
 
-withDefaults(defineProps<{ id: number; name: string; sub?: string; size?: number }>(), {
+withDefaults(defineProps<{ id: string | number; name: string; sub?: string; size?: number }>(), {
   sub: '',
   size: 28,
 })

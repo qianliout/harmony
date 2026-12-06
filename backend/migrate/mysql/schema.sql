@@ -53,27 +53,6 @@ CREATE TABLE IF NOT EXISTS record (
   CONSTRAINT ck_record_in_has_book CHECK (direction <> 'in' OR book_id > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS recognize_task (
-  id            BIGINT NOT NULL AUTO_INCREMENT,
-  owner_id      BIGINT NOT NULL DEFAULT 0,
-  image_path    VARCHAR(512) NOT NULL DEFAULT '',
-  image_sha256  VARCHAR(64) NOT NULL DEFAULT '',
-  image_size    BIGINT NOT NULL DEFAULT 0,
-  status        VARCHAR(16) NOT NULL DEFAULT 'pending',
-  provider      VARCHAR(32) NOT NULL DEFAULT '',
-  model         VARCHAR(64) NOT NULL DEFAULT '',
-  raw_response  MEDIUMTEXT NOT NULL,
-  items         MEDIUMTEXT NOT NULL,
-  sum_cent      BIGINT NOT NULL DEFAULT 0,
-  error_message VARCHAR(512) NOT NULL DEFAULT '',
-  committed     VARCHAR(8) NOT NULL DEFAULT 'false',
-  created_at    BIGINT NOT NULL DEFAULT 0,
-  updated_at    BIGINT NOT NULL DEFAULT 0,
-  finished_at   BIGINT NOT NULL DEFAULT 0,
-  PRIMARY KEY (id),
-  KEY idx_recognize_task_owner_created (owner_id, created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 INSERT INTO app_user (id, nickname, created_at, updated_at)
 VALUES (1, '本机用户', ROUND(UNIX_TIMESTAMP(NOW(3)) * 1000), ROUND(UNIX_TIMESTAMP(NOW(3)) * 1000))
 ON DUPLICATE KEY UPDATE nickname = VALUES(nickname);

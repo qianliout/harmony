@@ -32,7 +32,7 @@ const list = useAsync<Page<PersonItem>>(
 const persons = computed(() => list.data.value.items)
 const pageCount = computed(() => Math.max(1, Math.ceil(list.data.value.total / PAGE_SIZE)))
 
-function openPerson(id: number): void {
+function openPerson(id: string | number): void {
   goWeb(`/sub-web/person?id=${id}`, 'push')
 }
 

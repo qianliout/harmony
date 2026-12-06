@@ -44,7 +44,7 @@ function clearFilters(): void {
   list.reset()
 }
 
-function openPerson(id: number): void {
+function openPerson(id: string | number): void {
   goWeb(`/sub-web/person?id=${id}`, 'push')
 }
 
@@ -78,10 +78,6 @@ onBeforeUnmount(() => {
       <button class="web-btn" type="button" @click="exportOpen = true">
         <WebIcon name="download" :size="16" />
         导出
-      </button>
-      <button class="web-btn" type="button" @click="goWeb('/sub-web/recognize')">
-        <WebIcon name="scan" :size="16" />
-        识别礼簿
       </button>
     </template>
   </PageHead>

@@ -49,26 +49,6 @@ CREATE INDEX IF NOT EXISTS idx_record_owner_person ON record(owner_id, person_id
 CREATE INDEX IF NOT EXISTS idx_record_owner_book ON record(owner_id, book_id, occurred_on);
 CREATE INDEX IF NOT EXISTS idx_record_owner_direction ON record(owner_id, direction, occurred_on);
 
-CREATE TABLE IF NOT EXISTS recognize_task (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-  owner_id      INTEGER NOT NULL DEFAULT 0,
-  image_path    TEXT NOT NULL DEFAULT '',
-  image_sha256  TEXT NOT NULL DEFAULT '',
-  image_size    INTEGER NOT NULL DEFAULT 0,
-  status        TEXT NOT NULL DEFAULT 'pending',
-  provider      TEXT NOT NULL DEFAULT '',
-  model         TEXT NOT NULL DEFAULT '',
-  raw_response  TEXT NOT NULL DEFAULT '',
-  items         TEXT NOT NULL DEFAULT '',
-  sum_cent      INTEGER NOT NULL DEFAULT 0,
-  error_message TEXT NOT NULL DEFAULT '',
-  committed     TEXT NOT NULL DEFAULT 'false',
-  created_at    INTEGER NOT NULL DEFAULT 0,
-  updated_at    INTEGER NOT NULL DEFAULT 0,
-  finished_at   INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_recognize_task_owner_created ON recognize_task(owner_id, created_at);
-
 INSERT INTO app_user (id, nickname, created_at, updated_at)
 VALUES (1, '本机用户', CAST(strftime('%s', 'now') AS INTEGER) * 1000, CAST(strftime('%s', 'now') AS INTEGER) * 1000)
 ON CONFLICT(id) DO UPDATE SET nickname = excluded.nickname;

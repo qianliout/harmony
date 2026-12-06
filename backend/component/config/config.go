@@ -13,11 +13,10 @@ import (
 )
 
 type Config struct {
-	Server    ServerConfig    `yaml:"server"`
-	Database  DatabaseConfig  `yaml:"database"`
-	Storage   StorageConfig   `yaml:"storage"`
-	Recognize RecognizeConfig `yaml:"recognize"`
-	Backup    BackupConfig    `yaml:"backup"`
+	Server   ServerConfig   `yaml:"server"`
+	Database DatabaseConfig `yaml:"database"`
+	Storage  StorageConfig  `yaml:"storage"`
+	Backup   BackupConfig   `yaml:"backup"`
 }
 
 type ServerConfig struct {
@@ -54,17 +53,6 @@ type StorageConfig struct {
 	UploadDir string `yaml:"uploadDir"`
 }
 
-type RecognizeConfig struct {
-	Provider       string  `yaml:"provider"`
-	BaseURL        string  `yaml:"baseURL"`
-	APIKey         string  `yaml:"apiKey"`
-	Model          string  `yaml:"model"`
-	TimeoutSeconds int64   `yaml:"timeoutSeconds"`
-	Temperature    float64 `yaml:"temperature"`
-	HighResolution bool    `yaml:"highResolution"`
-	DailyLimit     int64   `yaml:"dailyLimit"`
-}
-
 type BackupConfig struct {
 	Dir      string `yaml:"dir"`
 	KeepDays int    `yaml:"keepDays"`
@@ -87,16 +75,7 @@ func Default() *Config {
 			Name:     "harmony",
 		},
 		Storage: StorageConfig{UploadDir: "data/uploads"},
-		Recognize: RecognizeConfig{
-			Provider:       "qwen",
-			BaseURL:        "https://dashscope.aliyuncs.com/compatible-mode/v1",
-			Model:          "qwen3-vl-plus",
-			TimeoutSeconds: 90,
-			Temperature:    0,
-			HighResolution: true,
-			DailyLimit:     100,
-		},
-		Backup: BackupConfig{Dir: "data/backups", KeepDays: 7},
+		Backup:  BackupConfig{Dir: "data/backups", KeepDays: 7},
 	}
 }
 
@@ -164,12 +143,6 @@ func (cfg *Config) Validate() error {
 	if cfg.Storage.UploadDir == "" {
 		return fmt.Errorf("storage uploadDir is empty")
 	}
-	if cfg.Recognize.TimeoutSeconds <= 0 {
-		return fmt.Errorf("recognize timeoutSeconds must be positive")
-	}
-	if cfg.Recognize.DailyLimit < 0 {
-		return fmt.Errorf("recognize dailyLimit must be non-negative")
-	}
 	if cfg.Backup.KeepDays < 0 {
 		return fmt.Errorf("backup keepDays must be non-negative")
 	}
@@ -188,17 +161,6 @@ func applyEnv(cfg *Config) {
 	envStr("HARMONY_DATABASE_PASSWORD", &cfg.Database.Password)
 	envStr("HARMONY_DATABASE_NAME", &cfg.Database.Name)
 	envStr("HARMONY_STORAGE_UPLOAD_DIR", &cfg.Storage.UploadDir)
-	envStr("HARMONY_RECOGNIZE_PROVIDER", &cfg.Recognize.Provider)
-	envStr("HARMONY_RECOGNIZE_BASE_URL", &cfg.Recognize.BaseURL)
-	envStr("HARMONY_RECOGNIZE_MODEL", &cfg.Recognize.Model)
-	envStr("HARMONY_RECOGNIZE_API_KEY", &cfg.Recognize.APIKey)
-	if cfg.Recognize.APIKey == "" {
-		envStr("DASHSCOPE_API_KEY", &cfg.Recognize.APIKey)
-	}
-	if cfg.Recognize.APIKey == "" {
-		envStr("ALI_BAILIAN_API_KEY", &cfg.Recognize.APIKey)
-	}
-	envInt("HARMONY_RECOGNIZE_TIMEOUT_SECONDS", &cfg.Recognize.TimeoutSeconds)
 	envStr("HARMONY_BACKUP_DIR", &cfg.Backup.Dir)
 }
 

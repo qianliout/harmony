@@ -18,8 +18,6 @@ import (
 	"harmony/component/config"
 	personservice "harmony/component/person/service"
 	personstore "harmony/component/person/store"
-	recognizeservice "harmony/component/recognize/service"
-	recognizestore "harmony/component/recognize/store"
 	recordservice "harmony/component/record/service"
 	recordstore "harmony/component/record/store"
 	"harmony/infra/consts"
@@ -86,7 +84,7 @@ func setupTestDB(dir string) error {
 	}
 	db := database.Get()
 	if cfg.Driver == consts.DBDriverMySQL {
-		for _, table := range []string{"recognize_task", "record", "book", "person", "app_user"} {
+		for _, table := range []string{"record", "book", "person", "app_user"} {
 			if err := db.Exec("DROP TABLE IF EXISTS " + table).Error; err != nil {
 				return fmt.Errorf("drop table %s: %w", table, err)
 			}
@@ -120,12 +118,10 @@ type harness struct {
 	personDao *personstore.PersonDao
 	bookDao   *bookstore.BookDao
 	recordDao *recordstore.RecordDao
-	taskDao   *recognizestore.RecognizeTaskDao
 
-	personSrv    *personservice.PersonSrv
-	bookSrv      *bookservice.BookSrv
-	recordSrv    *recordservice.RecordSrv
-	recognizeSrv *recognizeservice.RecognizeSrv
+	personSrv *personservice.PersonSrv
+	bookSrv   *bookservice.BookSrv
+	recordSrv *recordservice.RecordSrv
 }
 
 func newHarness(t *testing.T) *harness {
@@ -146,13 +142,10 @@ func newHarness(t *testing.T) *harness {
 		personDao: personstore.NewPersonDao(database),
 		bookDao:   bookstore.NewBookDao(database),
 		recordDao: recordstore.NewRecordDao(database),
-		taskDao:   recognizestore.NewRecognizeTaskDao(database),
 	}
 	h.personSrv = personservice.NewPersonSrv(h.personDao, h.recordDao)
 	h.bookSrv = bookservice.NewBookSrv(h.bookDao, h.recordDao)
 	h.recordSrv = recordservice.NewRecordSrv(h.recordDao, h.personDao, h.bookDao, h.personSrv)
-	h.recognizeSrv = recognizeservice.NewRecognizeSrv(h.taskDao, h.personDao, h.bookDao, h.personSrv, h.recordSrv,
-		nil, config.RecognizeConfig{TimeoutSeconds: 1}, t.TempDir())
 	return h
 }
 

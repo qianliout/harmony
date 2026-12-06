@@ -1,13 +1,29 @@
 <script setup lang="ts">
 // 应用根组件：承载全局样式；页面由 pages.json 声明，H5 与小程序共用。
-// #ifdef H5
-import { onPageNotFound } from '@dcloudio/uni-app'
+import { onLaunch, onPageNotFound } from '@dcloudio/uni-app'
 
-// 地址栏里的未知路由回到总账，避免白屏。
-onPageNotFound(() => {
-  uni.reLaunch({ url: '/pages/web/index' })
-})
+// #ifdef MP-WEIXIN
+import { initCloud } from '@/mp/cloud'
 // #endif
+
+onLaunch(() => {
+  // #ifdef MP-WEIXIN
+  try {
+    initCloud()
+  } catch {
+    // 家庭页会再次提示配置云环境
+  }
+  // #endif
+})
+
+onPageNotFound(() => {
+  // #ifdef H5
+  uni.reLaunch({ url: '/pages/web/index' })
+  // #endif
+  // #ifndef H5
+  uni.reLaunch({ url: '/pages/family/index' })
+  // #endif
+})
 </script>
 
 <style lang="scss">

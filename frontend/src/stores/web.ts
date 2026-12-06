@@ -1,16 +1,18 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-/** 记一笔抽屉的预填上下文；recordId 为正时是编辑。 */
+import type { EntityId } from '@/api/types'
+
+/** 记一笔抽屉的预填上下文；recordId 有值时是编辑。 */
 export interface EntryContext {
-  personId?: number
-  bookId?: number
-  recordId?: number
+  personId?: EntityId
+  bookId?: EntityId
+  recordId?: EntityId
 }
 
 export type WebOverlay =
   | { type: 'entry'; context: EntryContext }
-  | { type: 'record'; id: number }
+  | { type: 'record'; id: EntityId }
 
 export const useWebUiStore = defineStore('webUi', () => {
   const overlay = ref<WebOverlay | null>(null)
@@ -22,7 +24,7 @@ export const useWebUiStore = defineStore('webUi', () => {
     overlay.value = { type: 'entry', context }
   }
 
-  function openRecord(id: number): void {
+  function openRecord(id: EntityId): void {
     overlay.value = { type: 'record', id }
   }
 

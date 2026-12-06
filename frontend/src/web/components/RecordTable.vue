@@ -20,7 +20,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   row: [record: RecordItem]
-  person: [id: number]
+  person: [id: string | number]
   edit: [record: RecordItem]
   remove: [record: RecordItem]
 }>()

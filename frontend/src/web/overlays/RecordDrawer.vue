@@ -13,7 +13,7 @@ import WebIcon from '@/web/components/WebIcon.vue'
 import { useAsync } from '@/web/composables/useAsync'
 import { goWeb } from '@/web/nav'
 
-const props = defineProps<{ id: number }>()
+const props = defineProps<{ id: string | number }>()
 const ui = useWebUiStore()
 
 const detail = useAsync<RecordItem | null>(() => fetchRecordDetail(props.id), null)

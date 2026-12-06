@@ -21,9 +21,12 @@ export interface Page<T> {
 
 export type Direction = 'in' | 'out'
 
-/** 亲友：姓名全局唯一；备注仅补充，displayName 形如「张三 · 村东」。 */
+/** 实体 ID：H5 后端为数字，小程序云开发为字符串。 */
+export type EntityId = string | number
+
+/** 亲友：姓名在家庭内唯一；备注仅补充，displayName 形如「张三 · 村东」。 */
 export interface PersonItem {
-  id: number
+  id: EntityId
   name: string
   remark: string
   displayName: string
@@ -37,7 +40,7 @@ export interface PersonItem {
 
 /** 礼簿只记收礼，合计只有收。 */
 export interface BookItem {
-  id: number
+  id: EntityId
   name: string
   category: string
   categoryLabel: string
@@ -49,14 +52,14 @@ export interface BookItem {
   updatedAt: number
 }
 
-/** 记录：收挂礼簿（bookId > 0），送记事情（bookId 为 0）。 */
+/** 记录：收挂礼簿，送记事情（bookId 为空）。 */
 export interface RecordItem {
-  id: number
-  personId: number
+  id: EntityId
+  personId: EntityId
   personName: string
   personRemark: string
   personDisplayName: string
-  bookId: number
+  bookId: EntityId
   bookName: string
   direction: Direction
   amountCent: number
@@ -74,63 +77,12 @@ export interface RecordSummary {
   outCent: number
 }
 
-export interface RecognizeCandidate {
-  personId: number
-  personName: string
-  personRemark: string
-}
-
-/** 识别出的一行；confidence 为 0~100。 */
-export interface RecognizeItem {
-  seq: number
+/** 家庭：多人共享一套礼簿与往来；同一人可加入多个家庭。 */
+export interface FamilyItem {
+  id: string
   name: string
-  amountCent: number
-  note: string
-  raw: string
-  confidence: number
-  match: {
-    status: 'single' | 'none' | 'multiple'
-    personId: number
-    candidates: RecognizeCandidate[]
-  }
-}
-
-export interface RecognizeTask {
-  id: number
-  imageSha256: string
-  imageSize: number
-  status: 'pending' | 'running' | 'succeeded' | 'failed'
-  provider: string
-  model: string
-  items: RecognizeItem[]
-  sumCent: number
-  errorMessage: string
-  committed: 'true' | 'false'
-  finishedAt: number
+  inviteCode: string
+  role: 'admin' | 'member'
+  memberCount: number
   createdAt: number
-  updatedAt: number
-}
-
-export interface RecognizeCommitItem {
-  personId?: number
-  personName?: string
-  personRemark?: string
-  amountCent: number
-  note: string
-}
-
-export interface RecognizeCommitParams {
-  id: number
-  bookId: number
-  direction: Direction
-  matter: string
-  occurredOn: string
-  items: RecognizeCommitItem[]
-}
-
-export interface RecognizeCommitResult {
-  recordIds: number[]
-  count: number
-  newPersons: number
-  sumCent: number
 }

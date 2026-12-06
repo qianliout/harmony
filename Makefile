@@ -24,15 +24,11 @@ release-linux: build-h5 copy-web
 deploy: release-linux
 	HOST=$(HOST) ./deploy/deploy.sh
 
-# 小程序：先构建，再确认产物里没有识别相关代码。
 migrate:
 	$(MAKE) -C backend migrate
 
 release-mp:
 	cd frontend && pnpm build:mp-weixin
-	@if grep -rniE "recognize|识别" frontend/dist/build/mp-weixin --include=*.js --include=*.json --include=*.wxml; then \
-		echo "小程序产物里出现了识别相关代码"; exit 1; \
-	fi
 
 dev-backend:
 	$(MAKE) -C backend run

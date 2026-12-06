@@ -1,0 +1,9 @@
+{
+  "name": "harmony",
+  "version": "1.0.0",
+  "description": "人情往来账本云函数：家庭与账本业务",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "~2.6.3"
+  }
+}

@@ -15,6 +15,32 @@
       }
     }
     // #endif
+    // #ifndef H5
+    {
+      "path": "pages/family/index",
+      "style": {
+        "navigationBarTitleText": "家庭"
+      }
+    },
+    {
+      "path": "pages/ledger/index",
+      "style": {
+        "navigationBarTitleText": "总账"
+      }
+    },
+    {
+      "path": "pages/person/list",
+      "style": {
+        "navigationBarTitleText": "亲友"
+      }
+    },
+    {
+      "path": "pages/book/list",
+      "style": {
+        "navigationBarTitleText": "礼簿"
+      }
+    }
+    // #endif
   ],
   "subPackages": [
     // #ifdef H5
@@ -24,14 +50,74 @@
         { "path": "people", "style": { "navigationStyle": "custom", "navigationBarTitleText": "亲友" } },
         { "path": "person", "style": { "navigationStyle": "custom", "navigationBarTitleText": "亲友详情" } },
         { "path": "books", "style": { "navigationStyle": "custom", "navigationBarTitleText": "礼簿" } },
-        { "path": "book", "style": { "navigationStyle": "custom", "navigationBarTitleText": "礼簿详情" } },
-        { "path": "recognize", "style": { "navigationStyle": "custom", "navigationBarTitleText": "识别礼簿" } }
+        { "path": "book", "style": { "navigationStyle": "custom", "navigationBarTitleText": "礼簿详情" } }
+      ]
+    }
+    // #endif
+    // #ifndef H5
+    {
+      "root": "sub-person",
+      "pages": [
+        { "path": "detail", "style": { "navigationBarTitleText": "亲友详情" } },
+        { "path": "edit", "style": { "navigationBarTitleText": "亲友" } }
+      ]
+    },
+    {
+      "root": "sub-book",
+      "pages": [
+        { "path": "detail", "style": { "navigationBarTitleText": "礼簿详情", "enablePullDownRefresh": true } },
+        { "path": "edit", "style": { "navigationBarTitleText": "礼簿" } }
+      ]
+    },
+    {
+      "root": "sub-record",
+      "pages": [
+        { "path": "form", "style": { "navigationBarTitleText": "记一笔" } }
       ]
     }
     // #endif
   ],
+  // #ifndef H5
+  "tabBar": {
+    "color": "#968B83",
+    "selectedColor": "#C8372D",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/family/index",
+        "text": "家庭",
+        "iconPath": "static/tabbar/mine.png",
+        "selectedIconPath": "static/tabbar/mine-active.png"
+      },
+      {
+        "pagePath": "pages/ledger/index",
+        "text": "总账",
+        "iconPath": "static/tabbar/home.png",
+        "selectedIconPath": "static/tabbar/home-active.png"
+      },
+      {
+        "pagePath": "pages/person/list",
+        "text": "亲友",
+        "iconPath": "static/tabbar/person.png",
+        "selectedIconPath": "static/tabbar/person-active.png"
+      },
+      {
+        "pagePath": "pages/book/list",
+        "text": "礼簿",
+        "iconPath": "static/tabbar/book.png",
+        "selectedIconPath": "static/tabbar/book-active.png"
+      }
+    ]
+  },
+  // #endif
   "globalStyle": {
+    // #ifdef H5
     "navigationStyle": "custom",
+    // #endif
+    // #ifndef H5
+    "navigationStyle": "default",
+    // #endif
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "人情往来账本",
     "navigationBarBackgroundColor": "#F6F2EC",

@@ -26,16 +26,12 @@ import (
 	personapi "harmony/component/person/api"
 	personservice "harmony/component/person/service"
 	personstore "harmony/component/person/store"
-	recognizeapi "harmony/component/recognize/api"
-	recognizeservice "harmony/component/recognize/service"
-	recognizestore "harmony/component/recognize/store"
 	recordapi "harmony/component/record/api"
 	recordservice "harmony/component/record/service"
 	recordstore "harmony/component/record/store"
 	"harmony/infra/consts"
 	"harmony/infra/logger"
 	"harmony/infra/middleware"
-	recognizemodel "harmony/infra/model/recognize"
 	"harmony/infra/rdb"
 	"harmony/infra/response"
 	"harmony/migrate"
@@ -207,24 +203,16 @@ func run(ctx context.Context, log *logger.Logger, cfg *config.Config) error {
 	personDao := personstore.NewPersonDao(db)
 	bookDao := bookstore.NewBookDao(db)
 	recordDao := recordstore.NewRecordDao(db)
-	recognizeTaskDao := recognizestore.NewRecognizeTaskDao(db)
 
 	healthSrv := healthservice.NewHealthSrv(db)
 	personSrv := personservice.NewPersonSrv(personDao, recordDao)
 	bookSrv := bookservice.NewBookSrv(bookDao, recordDao)
 	recordSrv := recordservice.NewRecordSrv(recordDao, personDao, bookDao, personSrv)
-	recognizer := recognizeservice.NewOpenAICompatRecognizer(cfg.Recognize)
-	recognizeSrv := recognizeservice.NewRecognizeSrv(recognizeTaskDao, personDao, bookDao, personSrv, recordSrv,
-		recognizer, cfg.Recognize, cfg.Storage.UploadDir)
-	if err := recognizeSrv.FailStaleRecognizeTask(ctx, &recognizemodel.FailStaleRecognizeTaskParam{}); err != nil {
-		log.Warn(ctx).Err(err).Msg("mark stale recognize tasks failed")
-	}
 
 	healthAPI := healthapi.NewHealthAPI(healthSrv)
 	personAPI := personapi.NewPersonAPI(personSrv)
 	bookAPI := bookapi.NewBookAPI(bookSrv)
 	recordAPI := recordapi.NewRecordAPI(recordSrv)
-	recognizeAPI := recognizeapi.NewRecognizeAPI(recognizeSrv)
 
 	gin.SetMode(cfg.Server.Mode)
 	engine := gin.New()
@@ -236,11 +224,7 @@ func run(ctx context.Context, log *logger.Logger, cfg *config.Config) error {
 	personapi.RegisterRoutes(v1, personAPI)
 	bookapi.RegisterRoutes(v1, bookAPI)
 	recordapi.RegisterRoutes(v1, recordAPI)
-	recognizeapi.RegisterRoutes(v1, recognizeAPI)
 
-	if err := os.MkdirAll(cfg.Storage.UploadDir, 0o755); err != nil {
-		return fmt.Errorf("create upload dir: %w", err)
-	}
 	registerH5(engine)
 
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)

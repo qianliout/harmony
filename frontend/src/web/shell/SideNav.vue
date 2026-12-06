@@ -15,7 +15,6 @@ const items: NavItem[] = [
   { key: 'ledger', label: '总账', icon: 'list', url: '/pages/web/index' },
   { key: 'books', label: '礼簿', icon: 'book', url: '/sub-web/books' },
   { key: 'people', label: '亲友', icon: 'users', url: '/sub-web/people' },
-  { key: 'recognize', label: '识别礼簿', icon: 'scan', url: '/sub-web/recognize' },
 ]
 </script>
 

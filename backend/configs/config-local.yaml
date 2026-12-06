@@ -16,17 +16,6 @@ database:
 storage:
   uploadDir: "data/uploads"
 
-# 识别：百炼通义千问视觉模型（OpenAI 兼容协议）；API Key 由 DASHSCOPE_API_KEY 等环境变量注入。
-recognize:
-  provider: "qwen"
-  baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1"
-  apiKey: ""
-  model: "qwen3-vl-plus"
-  timeoutSeconds: 90
-  temperature: 0
-  highResolution: true
-  dailyLimit: 100
-
 backup:
   dir: "data/backups"
   keepDays: 7
