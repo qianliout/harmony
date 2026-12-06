@@ -218,7 +218,8 @@ async function kickMember(openid, familyId, targetOpenid) {
 async function listMembers(openid, familyId) {
   await requireMember(familyId, openid)
   const res = await db.collection(COL.member).where({ familyId }).limit(100).get()
-  return res.data.map((m) => ({
+  const rows = res.data.slice().sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
+  return rows.map((m) => ({
     openid: m.openid,
     role: m.role,
     nickname: m.nickname || '',
@@ -319,7 +320,7 @@ async function listPersons(openid, familyId, keyword, page, pageSize) {
           .includes(q),
     )
   }
-  rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   const total = rows.length
   const slice = rows.slice((current - 1) * size, current * size)
   const items = []
@@ -395,7 +396,7 @@ async function listBooks(openid, familyId, keyword, category) {
     )
   }
   if (category) rows = rows.filter((b) => b.category === category)
-  rows.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   const items = []
   for (const doc of rows) {
     items.push(mapBook(doc, await bookStats(familyId, doc._id)))
@@ -500,11 +501,7 @@ async function queryFilteredRecords(familyId, filter) {
     }
     rows = filtered
   }
-  rows.sort((a, b) => {
-    const d = String(b.occurredOn || '').localeCompare(String(a.occurredOn || ''))
-    if (d !== 0) return d
-    return (b.createdAt || 0) - (a.createdAt || 0)
-  })
+  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
   return { rows, loadPerson, loadBook }
 }
 
