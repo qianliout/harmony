@@ -5,7 +5,7 @@ import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
 import { fetchBooks } from '@/api/book'
 import { ApiError } from '@/api/http'
-import { fetchPersonDetail, fetchPersons } from '@/api/person'
+import { fetchPersonDetail, fetchPersons, updatePerson } from '@/api/person'
 import { createRecord, deleteRecord, fetchRecordDetail, updateRecord } from '@/api/record'
 import type { BookItem, Direction, PersonItem } from '@/api/types'
 import { back, confirm, inputValue, toast } from '@/mp/nav'
@@ -47,7 +47,6 @@ let lineSeq = 0
 
 const person = reactive({
   personId: '' as string | number,
-  personLabel: '',
   personQuery: '',
   personRemark: '',
 })
@@ -66,6 +65,13 @@ const lines = ref<EntryLine[]>([])
 
 const title = computed(() => (recordId.value ? '编辑记录' : '记一笔'))
 const isNewPerson = computed(() => !person.personId && person.personQuery.trim() !== '')
+const showPersonRemark = computed(() => person.personQuery.trim() !== '')
+const personSelectedLabel = computed(() => {
+  if (!person.personId) return ''
+  const name = person.personQuery.trim()
+  const remark = person.personRemark.trim()
+  return remark ? `${name} · ${remark}` : name
+})
 const editAmountCent = computed(() => yuanToCent(edit.amountText))
 const editUpper = computed(() => (editAmountCent.value > 0 ? centToChinese(editAmountCent.value) : ''))
 const editBookIndex = computed(() => bookIndexOf(edit.bookId))
@@ -119,11 +125,23 @@ function applyEditBookDate(): void {
 
 function choosePerson(item: { id: string | number; name: string; remark: string; displayName?: string }): void {
   person.personId = item.id
-  person.personLabel = item.displayName || (item.remark ? `${item.name} · ${item.remark}` : item.name)
-  person.personQuery = person.personLabel
-  person.personRemark = ''
+  person.personQuery = item.name
+  person.personRemark = item.remark || ''
   suggestions.value = []
   candidates.value = []
+}
+
+/** 已选亲友时把表单上的备注写回亲友资料。 */
+async function syncSelectedPersonRemark(): Promise<void> {
+  if (!person.personId) return
+  const name = person.personQuery.trim()
+  if (!name) return
+  const updated = await updatePerson(person.personId, {
+    name,
+    remark: person.personRemark.trim(),
+  })
+  person.personQuery = updated.name
+  person.personRemark = updated.remark
 }
 
 function onPersonInput(event: Event): void {
@@ -309,6 +327,7 @@ async function saveEdit(): Promise<void> {
   const bookId = edit.direction === 'in' ? edit.bookId : ''
   const matter = edit.direction === 'out' ? edit.matter.trim() : ''
   try {
+    await syncSelectedPersonRemark()
     await updateRecord(recordId.value, {
       personId: person.personId,
       bookId,
@@ -337,7 +356,10 @@ async function saveCreate(): Promise<void> {
   if (error.value) return
   saving.value = true
   let created = 0
+  const hadPersonId = Boolean(person.personId)
+  const typedRemark = person.personRemark.trim()
   try {
+    if (hadPersonId) await syncSelectedPersonRemark()
     for (let i = 0; i < lines.value.length; i += 1) {
       const line = lines.value[i]
       lineErrorKey.value = line.key
@@ -346,7 +368,7 @@ async function saveCreate(): Promise<void> {
       const record = await createRecord({
         personId: person.personId || undefined,
         personName: person.personId ? undefined : person.personQuery.trim(),
-        personRemark: person.personId ? undefined : person.personRemark.trim(),
+        personRemark: person.personId ? undefined : typedRemark,
         bookId,
         direction: line.direction,
         amountCent: lineAmountCent(line),
@@ -359,8 +381,10 @@ async function saveCreate(): Promise<void> {
         choosePerson({
           id: record.personId,
           name: record.personName,
-          remark: record.personRemark,
+          remark: typedRemark || record.personRemark,
         })
+        // 按姓名命中已有亲友时，create 不会改备注，这里补写一次。
+        if (typedRemark) await syncSelectedPersonRemark()
       }
     }
     lineErrorKey.value = ''
@@ -457,7 +481,7 @@ onBeforeUnmount(() => {
               placeholder="姓名或拼音首字母"
               @input="onPersonInput"
             />
-            <text v-if="person.personId" class="field__hint">已选：{{ person.personLabel }}</text>
+            <text v-if="person.personId" class="field__hint">已选：{{ personSelectedLabel }}</text>
             <text v-else-if="isNewPerson" class="field__hint">未选已有亲友时按姓名匹配；找不到就新建。</text>
           </view>
 
@@ -473,7 +497,7 @@ onBeforeUnmount(() => {
             </view>
           </view>
 
-          <view v-if="isNewPerson && !recordId" class="field">
+          <view v-if="showPersonRemark" class="field">
             <text class="field__label">备注</text>
             <input
               class="field__input"

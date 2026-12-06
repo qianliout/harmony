@@ -133,7 +133,8 @@ onBeforeUnmount(() => {
         <view v-for="person in persons" :key="person.id" class="item" @click="openPerson(person.id)">
           <PersonAvatar :id="person.id" :name="person.name" :size="40" />
           <view class="item__body">
-            <text class="item__name">{{ person.displayName }}</text>
+            <text class="item__name">{{ person.name }}</text>
+            <text v-if="person.remark" class="item__remark">{{ person.remark }}</text>
             <text class="item__meta">
               往来 {{ person.recordCount }} 笔
               <text v-if="person.lastOn"> · {{ relativeSince(person.lastOn) }}</text>
@@ -197,6 +198,14 @@ onBeforeUnmount(() => {
   font-size: 15px;
   font-weight: 600;
   color: var(--c-ink-1);
+}
+
+.item__remark {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--c-ink-3);
 }
 
 .item__meta {
