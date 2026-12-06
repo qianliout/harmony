@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// 记一笔 / 编辑记录：方向、亲友、礼簿或事情、金额、日期、备注。
+// 记一笔 / 编辑记录：新建可同一亲友多笔（每笔自选收送）；编辑仍为单条。
 import { onLoad } from '@dcloudio/uni-app'
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 
@@ -20,25 +20,41 @@ interface PersonCandidate {
   remark: string
 }
 
+interface EntryLine {
+  key: string
+  direction: Direction
+  bookId: string | number
+  matter: string
+  amountText: string
+  date: string
+  note: string
+}
+
 const ui = useMpUiStore()
 const recordId = ref<string | number>('')
 const books = ref<BookItem[]>([])
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
+const lineErrorKey = ref('')
 const suggestions = ref<PersonItem[]>([])
 const candidates = ref<PersonCandidate[]>([])
 let suggestTimer: ReturnType<typeof setTimeout> | undefined
 let presetPersonId: string | number = ''
 let presetBookId: string | number = ''
 let presetDirection: Direction | '' = ''
+let lineSeq = 0
 
-const form = reactive({
-  direction: 'in' as Direction,
+const person = reactive({
   personId: '' as string | number,
   personLabel: '',
   personQuery: '',
   personRemark: '',
+})
+
+/** 编辑态沿用单条字段。 */
+const edit = reactive({
+  direction: 'in' as Direction,
   bookId: '' as string | number,
   matter: '',
   amountText: '',
@@ -46,39 +62,76 @@ const form = reactive({
   note: '',
 })
 
-const title = computed(() => (recordId.value ? '编辑记录' : '记一笔'))
-const amountCent = computed(() => yuanToCent(form.amountText))
-const upper = computed(() => (amountCent.value > 0 ? centToChinese(amountCent.value) : ''))
-const isNewPerson = computed(() => !form.personId && form.personQuery.trim() !== '')
-const bookIndex = computed(() => {
-  const index = books.value.findIndex((item) => item.id === form.bookId)
-  return index >= 0 ? index : 0
-})
-const selectedBookName = computed(
-  () => books.value.find((item) => item.id === form.bookId)?.name || (books.value.length ? '请选择礼簿' : '还没有礼簿'),
-)
+const lines = ref<EntryLine[]>([])
 
-function applyBookDate(): void {
-  if (recordId.value || form.direction !== 'in') return
-  const book = books.value.find((item) => item.id === form.bookId)
-  if (book?.occurredOn) form.date = book.occurredOn
+const title = computed(() => (recordId.value ? '编辑记录' : '记一笔'))
+const isNewPerson = computed(() => !person.personId && person.personQuery.trim() !== '')
+const editAmountCent = computed(() => yuanToCent(edit.amountText))
+const editUpper = computed(() => (editAmountCent.value > 0 ? centToChinese(editAmountCent.value) : ''))
+const editBookIndex = computed(() => bookIndexOf(edit.bookId))
+const editSelectedBookName = computed(() => bookNameOf(edit.bookId))
+const hasInLine = computed(() => lines.value.some((line) => line.direction === 'in'))
+
+function nextKey(): string {
+  lineSeq += 1
+  return `line-${lineSeq}`
 }
 
-function choosePerson(person: { id: string | number; name: string; remark: string; displayName?: string }): void {
-  form.personId = person.id
-  form.personLabel = person.displayName || (person.remark ? `${person.name} · ${person.remark}` : person.name)
-  form.personQuery = form.personLabel
-  form.personRemark = ''
+function defaultBookId(): string | number {
+  return presetBookId || books.value[0]?.id || ''
+}
+
+function createLine(direction: Direction = 'in'): EntryLine {
+  const bookId = defaultBookId()
+  const line: EntryLine = {
+    key: nextKey(),
+    direction,
+    bookId,
+    matter: '',
+    amountText: '',
+    date: todayString(),
+    note: '',
+  }
+  applyBookDateToLine(line)
+  return line
+}
+
+function bookIndexOf(bookId: string | number): number {
+  const index = books.value.findIndex((item) => item.id === bookId)
+  return index >= 0 ? index : 0
+}
+
+function bookNameOf(bookId: string | number): string {
+  return books.value.find((item) => item.id === bookId)?.name || (books.value.length ? '请选择礼簿' : '还没有礼簿')
+}
+
+function applyBookDateToLine(line: EntryLine): void {
+  if (line.direction !== 'in') return
+  const book = books.value.find((item) => item.id === line.bookId)
+  if (book?.occurredOn) line.date = book.occurredOn
+}
+
+function applyEditBookDate(): void {
+  if (recordId.value || edit.direction !== 'in') return
+  const book = books.value.find((item) => item.id === edit.bookId)
+  if (book?.occurredOn) edit.date = book.occurredOn
+}
+
+function choosePerson(item: { id: string | number; name: string; remark: string; displayName?: string }): void {
+  person.personId = item.id
+  person.personLabel = item.displayName || (item.remark ? `${item.name} · ${item.remark}` : item.name)
+  person.personQuery = person.personLabel
+  person.personRemark = ''
   suggestions.value = []
   candidates.value = []
 }
 
 function onPersonInput(event: Event): void {
-  form.personQuery = inputValue(event)
-  form.personId = ''
+  person.personQuery = inputValue(event)
+  person.personId = ''
   candidates.value = []
   if (suggestTimer) clearTimeout(suggestTimer)
-  const keyword = form.personQuery.trim()
+  const keyword = person.personQuery.trim()
   if (!keyword) {
     suggestions.value = []
     return
@@ -94,33 +147,82 @@ function onPersonInput(event: Event): void {
   }, 200)
 }
 
-function onAmountInput(event: Event): void {
-  form.amountText = inputValue(event)
-}
-
-function onMatterInput(event: Event): void {
-  form.matter = inputValue(event)
-}
-
 function onRemarkInput(event: Event): void {
-  form.personRemark = inputValue(event)
+  person.personRemark = inputValue(event)
 }
 
-function onNoteInput(event: Event): void {
-  form.note = inputValue(event)
+function lineAmountCent(line: EntryLine): number {
+  return yuanToCent(line.amountText)
 }
 
-function onBookChange(event: Event): void {
+function lineUpper(line: EntryLine): string {
+  const cent = lineAmountCent(line)
+  return cent > 0 ? centToChinese(cent) : ''
+}
+
+function setLineDirection(line: EntryLine, direction: Direction): void {
+  line.direction = direction
+  if (direction === 'in') {
+    if (!line.bookId) line.bookId = defaultBookId()
+    applyBookDateToLine(line)
+  }
+}
+
+function onLineAmountInput(line: EntryLine, event: Event): void {
+  line.amountText = inputValue(event)
+}
+
+function onLineMatterInput(line: EntryLine, event: Event): void {
+  line.matter = inputValue(event)
+}
+
+function onLineNoteInput(line: EntryLine, event: Event): void {
+  line.note = inputValue(event)
+}
+
+function onLineBookChange(line: EntryLine, event: Event): void {
   const index = Number((event as unknown as { detail: { value: string } }).detail.value)
-  form.bookId = books.value[index]?.id || ''
+  line.bookId = books.value[index]?.id || ''
+  applyBookDateToLine(line)
 }
 
-function onDateChange(event: Event): void {
-  form.date = inputValue(event)
+function onLineDateChange(line: EntryLine, event: Event): void {
+  line.date = inputValue(event)
 }
 
-function setDirection(direction: Direction): void {
-  form.direction = direction
+function addLine(): void {
+  lines.value.push(createLine(presetDirection || 'in'))
+}
+
+function removeLine(key: string): void {
+  if (lines.value.length <= 1) return
+  lines.value = lines.value.filter((line) => line.key !== key)
+  if (lineErrorKey.value === key) lineErrorKey.value = ''
+}
+
+function onEditAmountInput(event: Event): void {
+  edit.amountText = inputValue(event)
+}
+
+function onEditMatterInput(event: Event): void {
+  edit.matter = inputValue(event)
+}
+
+function onEditNoteInput(event: Event): void {
+  edit.note = inputValue(event)
+}
+
+function onEditBookChange(event: Event): void {
+  const index = Number((event as unknown as { detail: { value: string } }).detail.value)
+  edit.bookId = books.value[index]?.id || ''
+}
+
+function onEditDateChange(event: Event): void {
+  edit.date = inputValue(event)
+}
+
+function setEditDirection(direction: Direction): void {
+  edit.direction = direction
 }
 
 async function load(): Promise<void> {
@@ -130,21 +232,25 @@ async function load(): Promise<void> {
     books.value = (await fetchBooks()).items
     if (recordId.value) {
       const record = await fetchRecordDetail(recordId.value)
-      form.direction = record.direction
+      edit.direction = record.direction
       choosePerson({ id: record.personId, name: record.personName, remark: record.personRemark })
-      form.bookId = record.bookId
-      form.matter = record.matter
-      form.amountText = record.amountCent ? centToYuanText(record.amountCent) : ''
-      form.date = record.occurredOn
-      form.note = record.note
+      edit.bookId = record.bookId
+      edit.matter = record.matter
+      edit.amountText = record.amountCent ? centToYuanText(record.amountCent) : ''
+      edit.date = record.occurredOn
+      edit.note = record.note
       return
     }
-    if (presetDirection) form.direction = presetDirection
     if (presetPersonId) {
       choosePerson(await fetchPersonDetail(presetPersonId))
     }
-    form.bookId = presetBookId || books.value[0]?.id || ''
-    applyBookDate()
+    const direction = presetDirection || 'in'
+    const line = createLine(direction)
+    if (!line.bookId) line.bookId = defaultBookId()
+    applyBookDateToLine(line)
+    lines.value = [line]
+    edit.bookId = defaultBookId()
+    applyEditBookDate()
   } catch (err) {
     error.value = err instanceof Error ? err.message : '加载失败'
   } finally {
@@ -152,62 +258,68 @@ async function load(): Promise<void> {
   }
 }
 
-function validate(): string {
-  if (!form.personId && !form.personQuery.trim()) return '请选择或填写亲友'
-  if (recordId.value && !form.personId) return '请从候选里选择亲友'
-  if (form.direction === 'in' && !form.bookId) return '收礼需要选择礼簿'
-  if (!form.date) return '请选择日期'
+function validatePerson(): string {
+  if (!person.personId && !person.personQuery.trim()) return '请选择或填写亲友'
+  if (recordId.value && !person.personId) return '请从候选里选择亲友'
   return ''
 }
 
-function resetForNext(): void {
-  form.personId = ''
-  form.personLabel = ''
-  form.personQuery = ''
-  form.personRemark = ''
-  form.amountText = ''
-  form.note = ''
-  suggestions.value = []
-  candidates.value = []
+function validateEdit(): string {
+  const personErr = validatePerson()
+  if (personErr) return personErr
+  if (edit.direction === 'in' && !edit.bookId) return '收礼需要选择礼簿'
+  if (!edit.date) return '请选择日期'
+  return ''
 }
 
-async function save(again: boolean): Promise<void> {
-  error.value = validate()
+function validateLines(): string {
+  const personErr = validatePerson()
+  if (personErr) return personErr
+  if (!lines.value.length) return '请至少添加一笔'
+  const inBooks = new Map<string, string>()
+  for (let i = 0; i < lines.value.length; i += 1) {
+    const line = lines.value[i]
+    const label = `第 ${i + 1} 笔`
+    if (line.direction === 'in') {
+      if (!line.bookId) {
+        lineErrorKey.value = line.key
+        return `${label}：收礼需要选择礼簿`
+      }
+      const bookKey = String(line.bookId)
+      const prev = inBooks.get(bookKey)
+      if (prev) {
+        lineErrorKey.value = line.key
+        return `${label}与${prev}选了同一本礼簿，同人收礼不能重复`
+      }
+      inBooks.set(bookKey, label)
+    }
+    if (!line.date) {
+      lineErrorKey.value = line.key
+      return `${label}：请选择日期`
+    }
+  }
+  lineErrorKey.value = ''
+  return ''
+}
+
+async function saveEdit(): Promise<void> {
+  error.value = validateEdit()
   if (error.value) return
   saving.value = true
-  const bookId = form.direction === 'in' ? form.bookId : ''
-  const matter = form.direction === 'out' ? form.matter.trim() : ''
+  const bookId = edit.direction === 'in' ? edit.bookId : ''
+  const matter = edit.direction === 'out' ? edit.matter.trim() : ''
   try {
-    if (recordId.value) {
-      await updateRecord(recordId.value, {
-        personId: form.personId,
-        bookId,
-        direction: form.direction,
-        amountCent: amountCent.value,
-        matter,
-        note: form.note.trim(),
-        occurredOn: form.date,
-      })
-      toast('已保存修改', 'success')
-    } else {
-      await createRecord({
-        personId: form.personId || undefined,
-        personName: form.personId ? undefined : form.personQuery.trim(),
-        personRemark: form.personId ? undefined : form.personRemark.trim(),
-        bookId,
-        direction: form.direction,
-        amountCent: amountCent.value,
-        matter,
-        note: form.note.trim(),
-        occurredOn: form.date,
-      })
-      toast(`已记下：${form.personQuery.trim()}`, 'success')
-    }
+    await updateRecord(recordId.value, {
+      personId: person.personId,
+      bookId,
+      direction: edit.direction,
+      amountCent: editAmountCent.value,
+      matter,
+      note: edit.note.trim(),
+      occurredOn: edit.date,
+    })
     ui.markChanged()
-    if (again && !recordId.value) {
-      resetForNext()
-      return
-    }
+    toast('已保存修改', 'success')
     back()
   } catch (err) {
     const ambiguous = err instanceof ApiError && err.custom?.reason === 'person_ambiguous' && Array.isArray(err.data)
@@ -218,6 +330,62 @@ async function save(again: boolean): Promise<void> {
   } finally {
     saving.value = false
   }
+}
+
+async function saveCreate(): Promise<void> {
+  error.value = validateLines()
+  if (error.value) return
+  saving.value = true
+  let created = 0
+  try {
+    for (let i = 0; i < lines.value.length; i += 1) {
+      const line = lines.value[i]
+      lineErrorKey.value = line.key
+      const bookId = line.direction === 'in' ? line.bookId : ''
+      const matter = line.direction === 'out' ? line.matter.trim() : ''
+      const record = await createRecord({
+        personId: person.personId || undefined,
+        personName: person.personId ? undefined : person.personQuery.trim(),
+        personRemark: person.personId ? undefined : person.personRemark.trim(),
+        bookId,
+        direction: line.direction,
+        amountCent: lineAmountCent(line),
+        matter,
+        note: line.note.trim(),
+        occurredOn: line.date,
+      })
+      created += 1
+      if (!person.personId && record.personId) {
+        choosePerson({
+          id: record.personId,
+          name: record.personName,
+          remark: record.personRemark,
+        })
+      }
+    }
+    lineErrorKey.value = ''
+    ui.markChanged()
+    toast(created > 1 ? `已记下 ${created} 笔` : `已记下：${person.personQuery.trim()}`, 'success')
+    back()
+  } catch (err) {
+    const ambiguous = err instanceof ApiError && err.custom?.reason === 'person_ambiguous' && Array.isArray(err.data)
+    if (ambiguous) {
+      candidates.value = (err as ApiError).data as PersonCandidate[]
+      lineErrorKey.value = ''
+    }
+    const prefix = created > 0 ? `已保存 ${created} 笔，后续失败：` : ''
+    error.value = prefix + (err instanceof Error ? err.message : '保存失败')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function save(): Promise<void> {
+  if (recordId.value) {
+    await saveEdit()
+    return
+  }
+  await saveCreate()
 }
 
 async function remove(): Promise<void> {
@@ -235,15 +403,15 @@ async function remove(): Promise<void> {
 }
 
 watch(
-  () => form.direction,
+  () => edit.direction,
   (direction) => {
     if (direction !== 'in') return
-    if (!form.bookId) form.bookId = books.value[0]?.id || ''
-    applyBookDate()
+    if (!edit.bookId) edit.bookId = defaultBookId()
+    applyEditBookDate()
   },
 )
 
-watch(() => form.bookId, applyBookDate)
+watch(() => edit.bookId, applyEditBookDate)
 
 onLoad((query) => {
   recordId.value = query?.id || ''
@@ -282,46 +450,26 @@ onBeforeUnmount(() => {
 
         <view class="form-card">
           <view class="field field--block">
-            <text class="field__label">方向</text>
-            <view class="segmented">
-              <view
-                class="segmented__item"
-                :class="{ 'segmented__item--on': form.direction === 'in' }"
-                @click="setDirection('in')"
-              >
-                收
-              </view>
-              <view
-                class="segmented__item"
-                :class="{ 'segmented__item--on': form.direction === 'out' }"
-                @click="setDirection('out')"
-              >
-                送
-              </view>
-            </view>
-          </view>
-
-          <view class="field field--block">
             <text class="field__label">亲友</text>
             <input
               class="field__full"
-              :value="form.personQuery"
+              :value="person.personQuery"
               placeholder="姓名或拼音首字母"
               @input="onPersonInput"
             />
-            <text v-if="form.personId" class="field__hint">已选：{{ form.personLabel }}</text>
+            <text v-if="person.personId" class="field__hint">已选：{{ person.personLabel }}</text>
             <text v-else-if="isNewPerson" class="field__hint">未选已有亲友时按姓名匹配；找不到就新建。</text>
           </view>
 
           <view v-if="suggestions.length" class="suggest">
             <view
-              v-for="person in suggestions"
-              :key="person.id"
+              v-for="item in suggestions"
+              :key="item.id"
               class="suggest__item"
-              @click="choosePerson(person)"
+              @click="choosePerson(item)"
             >
-              <text>{{ person.displayName }}</text>
-              <text class="caption">往来 {{ person.recordCount }} 笔</text>
+              <text>{{ item.displayName }}</text>
+              <text class="caption">往来 {{ item.recordCount }} 笔</text>
             </view>
           </view>
 
@@ -329,24 +477,47 @@ onBeforeUnmount(() => {
             <text class="field__label">备注</text>
             <input
               class="field__input"
-              :value="form.personRemark"
+              :value="person.personRemark"
               maxlength="32"
               placeholder="亲友备注，选填"
               @input="onRemarkInput"
             />
           </view>
+        </view>
+
+        <!-- 编辑：单条 -->
+        <view v-if="recordId" class="form-card">
+          <view class="field field--block">
+            <text class="field__label">方向</text>
+            <view class="segmented">
+              <view
+                class="segmented__item"
+                :class="{ 'segmented__item--on': edit.direction === 'in' }"
+                @click="setEditDirection('in')"
+              >
+                收
+              </view>
+              <view
+                class="segmented__item"
+                :class="{ 'segmented__item--on': edit.direction === 'out' }"
+                @click="setEditDirection('out')"
+              >
+                送
+              </view>
+            </view>
+          </view>
 
           <picker
-            v-if="form.direction === 'in'"
+            v-if="edit.direction === 'in'"
             mode="selector"
             :range="books"
             range-key="name"
-            :value="bookIndex"
-            @change="onBookChange"
+            :value="editBookIndex"
+            @change="onEditBookChange"
           >
             <view class="field">
               <text class="field__label">礼簿</text>
-              <text class="field__value">{{ selectedBookName }}</text>
+              <text class="field__value">{{ editSelectedBookName }}</text>
               <text class="field__arrow">›</text>
             </view>
           </picker>
@@ -354,10 +525,10 @@ onBeforeUnmount(() => {
             <text class="field__label">事情</text>
             <input
               class="field__input"
-              :value="form.matter"
+              :value="edit.matter"
               maxlength="128"
               placeholder="如：张三升学酒"
-              @input="onMatterInput"
+              @input="onEditMatterInput"
             />
           </view>
 
@@ -366,17 +537,17 @@ onBeforeUnmount(() => {
             <input
               class="field__input"
               type="digit"
-              :value="form.amountText"
+              :value="edit.amountText"
               placeholder="元"
-              @input="onAmountInput"
+              @input="onEditAmountInput"
             />
           </view>
-          <view v-if="upper" class="upper">{{ upper }}</view>
+          <view v-if="editUpper" class="upper">{{ editUpper }}</view>
 
-          <picker mode="date" :value="form.date" @change="onDateChange">
+          <picker mode="date" :value="edit.date" @change="onEditDateChange">
             <view class="field">
               <text class="field__label">日期</text>
-              <text class="field__value">{{ form.date || '选择日期' }}</text>
+              <text class="field__value">{{ edit.date || '选择日期' }}</text>
               <text class="field__arrow">›</text>
             </view>
           </picker>
@@ -385,30 +556,122 @@ onBeforeUnmount(() => {
             <text class="field__label">备注</text>
             <textarea
               class="field__textarea"
-              :value="form.note"
+              :value="edit.note"
               maxlength="256"
               placeholder="礼品、火炮等补充信息"
-              @input="onNoteInput"
+              @input="onEditNoteInput"
             />
           </view>
         </view>
+
+        <!-- 新建：多笔 -->
+        <template v-else>
+          <view
+            v-for="(line, index) in lines"
+            :key="line.key"
+            class="form-card entry-card"
+            :class="{ 'entry-card--err': lineErrorKey === line.key }"
+          >
+            <view class="entry-head">
+              <text class="entry-head__title">第 {{ index + 1 }} 笔</text>
+              <text
+                v-if="lines.length > 1"
+                class="entry-head__remove"
+                @click="removeLine(line.key)"
+              >
+                删除
+              </text>
+            </view>
+
+            <view class="field field--block">
+              <text class="field__label">方向</text>
+              <view class="segmented">
+                <view
+                  class="segmented__item"
+                  :class="{ 'segmented__item--on': line.direction === 'in' }"
+                  @click="setLineDirection(line, 'in')"
+                >
+                  收
+                </view>
+                <view
+                  class="segmented__item"
+                  :class="{ 'segmented__item--on': line.direction === 'out' }"
+                  @click="setLineDirection(line, 'out')"
+                >
+                  送
+                </view>
+              </view>
+            </view>
+
+            <picker
+              v-if="line.direction === 'in'"
+              mode="selector"
+              :range="books"
+              range-key="name"
+              :value="bookIndexOf(line.bookId)"
+              @change="onLineBookChange(line, $event)"
+            >
+              <view class="field">
+                <text class="field__label">礼簿</text>
+                <text class="field__value">{{ bookNameOf(line.bookId) }}</text>
+                <text class="field__arrow">›</text>
+              </view>
+            </picker>
+            <view v-else class="field">
+              <text class="field__label">事情</text>
+              <input
+                class="field__input"
+                :value="line.matter"
+                maxlength="128"
+                placeholder="如：张三升学酒"
+                @input="onLineMatterInput(line, $event)"
+              />
+            </view>
+
+            <view class="field">
+              <text class="field__label">金额</text>
+              <input
+                class="field__input"
+                type="digit"
+                :value="line.amountText"
+                placeholder="元"
+                @input="onLineAmountInput(line, $event)"
+              />
+            </view>
+            <view v-if="lineUpper(line)" class="upper">{{ lineUpper(line) }}</view>
+
+            <picker mode="date" :value="line.date" @change="onLineDateChange(line, $event)">
+              <view class="field">
+                <text class="field__label">日期</text>
+                <text class="field__value">{{ line.date || '选择日期' }}</text>
+                <text class="field__arrow">›</text>
+              </view>
+            </picker>
+
+            <view class="field field--area">
+              <text class="field__label">备注</text>
+              <textarea
+                class="field__textarea"
+                :value="line.note"
+                maxlength="256"
+                placeholder="礼品、火炮等补充信息"
+                @input="onLineNoteInput(line, $event)"
+              />
+            </view>
+          </view>
+
+          <view class="add-line" @click="addLine">+ 添加一笔</view>
+          <view v-if="hasInLine" class="hint caption">收礼日期会随所选礼簿自动带出，可再改。</view>
+        </template>
       </template>
     </view>
 
     <view class="bottom-bar">
       <view v-if="recordId" class="btn btn--danger bottom-bar__btn" @click="remove">删除</view>
       <view
-        v-if="!recordId"
-        class="btn btn--secondary bottom-bar__btn"
-        :class="{ 'btn--disabled': saving }"
-        @click="save(true)"
-      >
-        再记一笔
-      </view>
-      <view
         class="btn btn--primary bottom-bar__btn bottom-bar__btn--main"
         :class="{ 'btn--disabled': saving }"
-        @click="save(false)"
+        @click="save"
       >
         {{ saving ? '保存中…' : '保存' }}
       </view>
@@ -501,6 +764,45 @@ onBeforeUnmount(() => {
   font-size: 15px;
   color: var(--c-ink-1);
   text-align: right;
+}
+
+.entry-card--err {
+  box-shadow: 0 0 0 1px var(--c-danger), var(--shadow-card);
+}
+
+.entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px 4px;
+}
+
+.entry-head__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-ink-2);
+}
+
+.entry-head__remove {
+  font-size: 13px;
+  color: var(--c-danger);
+}
+
+.add-line {
+  margin-top: var(--card-gap);
+  padding: 14px;
+  border-radius: var(--r-m);
+  background: var(--c-surface);
+  box-shadow: var(--shadow-card);
+  text-align: center;
+  font-size: 15px;
+  color: var(--c-primary);
+  font-weight: 600;
+}
+
+.hint {
+  margin-top: var(--sp-3);
+  padding: 0 4px;
 }
 
 .screen {
