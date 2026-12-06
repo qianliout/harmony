@@ -76,6 +76,15 @@ async function requireAdmin(familyId, openid) {
   return member
 }
 
+/** 按 _id 读取文档，并确认属于当前家庭，防止跨家庭写删。 */
+async function loadOwnedDoc(collection, id, familyId, notFoundMsg) {
+  const doc = await db.collection(collection).doc(id).get()
+  if (!doc.data || doc.data.familyId !== familyId) {
+    throw Object.assign(new Error(notFoundMsg), { code: 404 })
+  }
+  return doc.data
+}
+
 async function listMyFamilies(openid) {
   const members = await db.collection(COL.member).where({ openid }).limit(100).get()
   const items = []
@@ -172,7 +181,7 @@ async function leaveFamily(openid, familyId) {
   if (member.role === 'admin') {
     const admins = await db.collection(COL.member).where({ familyId, role: 'admin' }).count()
     if (admins.total <= 1) {
-      throw Object.assign(new Error('你是唯一管理员，请先解散家庭或转让后再退出'), { code: 400 })
+      throw Object.assign(new Error('你是唯一管理员，请先解散家庭后再退出'), { code: 400 })
     }
   }
   await db.collection(COL.member).doc(member._id).remove()
@@ -343,6 +352,7 @@ async function savePerson(openid, familyId, id, name, remark) {
   }
   const t = now()
   if (id) {
+    await loadOwnedDoc(COL.person, id, familyId, '亲友不存在')
     await db.collection(COL.person).doc(id).update({ data: { name: n, remark: r, updatedAt: t } })
     return getPerson(openid, familyId, id)
   }
@@ -354,6 +364,7 @@ async function savePerson(openid, familyId, id, name, remark) {
 
 async function deletePerson(openid, familyId, id) {
   await requireMember(familyId, openid)
+  await loadOwnedDoc(COL.person, id, familyId, '亲友不存在')
   const count = await db.collection(COL.record).where({ familyId, personId: id }).count()
   if (count.total > 0) {
     throw Object.assign(new Error('这位亲友还有往来记录，不能删除'), {
@@ -413,6 +424,7 @@ async function saveBook(openid, familyId, id, payload) {
     updatedAt: now(),
   }
   if (id) {
+    await loadOwnedDoc(COL.book, id, familyId, '礼簿不存在')
     await db.collection(COL.book).doc(id).update({ data })
     return getBook(openid, familyId, id)
   }
@@ -424,6 +436,7 @@ async function saveBook(openid, familyId, id, payload) {
 
 async function deleteBook(openid, familyId, id) {
   await requireMember(familyId, openid)
+  await loadOwnedDoc(COL.book, id, familyId, '礼簿不存在')
   const count = await db.collection(COL.record).where({ familyId, bookId: id }).count()
   if (count.total > 0) {
     throw Object.assign(new Error('这本礼簿还有记录，不能删除'), {
@@ -443,10 +456,7 @@ function buildRecordWhere(familyId, filter) {
   return where
 }
 
-async function listRecords(openid, familyId, filter, page, pageSize) {
-  await requireMember(familyId, openid)
-  const size = Math.min(Math.max(pageSize || 20, 1), 100)
-  const current = Math.max(page || 1, 1)
+async function queryFilteredRecords(familyId, filter) {
   const where = buildRecordWhere(familyId, filter || {})
   const res = await db.collection(COL.record).where(where).limit(1000).get()
   let rows = res.data
@@ -495,6 +505,14 @@ async function listRecords(openid, familyId, filter, page, pageSize) {
     if (d !== 0) return d
     return (b.createdAt || 0) - (a.createdAt || 0)
   })
+  return { rows, loadPerson, loadBook }
+}
+
+async function listRecords(openid, familyId, filter, page, pageSize) {
+  await requireMember(familyId, openid)
+  const size = Math.min(Math.max(pageSize || 20, 1), 100)
+  const current = Math.max(page || 1, 1)
+  const { rows, loadPerson, loadBook } = await queryFilteredRecords(familyId, filter)
   const total = rows.length
   const slice = rows.slice((current - 1) * size, current * size)
   const items = []
@@ -505,14 +523,15 @@ async function listRecords(openid, familyId, filter, page, pageSize) {
 }
 
 async function summarizeRecords(openid, familyId, filter) {
-  const listed = await listRecords(openid, familyId, filter, 1, 1000)
+  await requireMember(familyId, openid)
+  const { rows } = await queryFilteredRecords(familyId, filter)
   let inCent = 0
   let outCent = 0
-  for (const row of listed.items) {
-    if (row.direction === 'in') inCent += row.amountCent
-    else outCent += row.amountCent
+  for (const row of rows) {
+    if (row.direction === 'in') inCent += row.amountCent || 0
+    else outCent += row.amountCent || 0
   }
-  return { count: listed.total, inCent, outCent }
+  return { count: rows.length, inCent, outCent }
 }
 
 async function getRecord(openid, familyId, id) {
@@ -599,6 +618,7 @@ async function saveRecord(openid, familyId, id, payload) {
     updatedAt: t,
   }
   if (id) {
+    await loadOwnedDoc(COL.record, id, familyId, '记录不存在')
     await db.collection(COL.record).doc(id).update({ data })
     return getRecord(openid, familyId, id)
   }

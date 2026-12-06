@@ -12,12 +12,6 @@ export function goWeb(url: string, mode: 'redirect' | 'push' = 'redirect'): void
   })
 }
 
-export function currentWebPath(): string {
-  const pages = getCurrentPages()
-  const current = pages[pages.length - 1]
-  return current ? `/${current.route}` : ''
-}
-
 export function backWeb(delta = 1): void {
   const pages = getCurrentPages()
   if (pages.length > delta) {

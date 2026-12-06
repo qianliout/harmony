@@ -1,28 +1,63 @@
 <script setup lang="ts">
-// 家庭：创建 / 加入 / 切换当前家庭；管理员可刷新邀请码、解散。
+// 家庭：创建 / 加入 / 切换；管理员可换码、踢人、解散。
 import { onShow } from '@dcloudio/uni-app'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import type { FamilyItem } from '@/api/types'
 import {
   createFamily,
   dissolveFamily,
   fetchFamilies,
+  fetchFamilyMembers,
   joinFamily,
+  kickFamilyMember,
   leaveFamily,
   refreshInvite,
 } from '@/mp/family'
 import { getCurrentFamilyId, initCloud, setCurrentFamilyId } from '@/mp/cloud'
 import { confirm, inputValue, toast } from '@/mp/nav'
 
+interface FamilyMemberItem {
+  openid: string
+  role: string
+  nickname: string
+  joinedAt: number
+}
+
 const families = ref<FamilyItem[]>([])
+const members = ref<FamilyMemberItem[]>([])
 const loading = ref(false)
+const membersLoading = ref(false)
 const currentId = ref('')
 const createName = ref('')
 const joinCode = ref('')
 const gateMode = ref<'create' | 'join'>('create')
 
 const currentFamily = computed(() => families.value.find((f) => f.id === currentId.value) || null)
+const isCurrentAdmin = computed(() => currentFamily.value?.role === 'admin')
+
+function memberLabel(member: FamilyMemberItem): string {
+  const nick = member.nickname.trim()
+  if (nick) return nick
+  const tail = member.openid.slice(-4) || '????'
+  return member.role === 'admin' ? `管理员 ·${tail}` : `成员 ·${tail}`
+}
+
+async function reloadMembers(familyId: string): Promise<void> {
+  if (!familyId) {
+    members.value = []
+    return
+  }
+  membersLoading.value = true
+  try {
+    members.value = await fetchFamilyMembers(familyId)
+  } catch (err) {
+    members.value = []
+    toast(err instanceof Error ? err.message : '成员加载失败')
+  } finally {
+    membersLoading.value = false
+  }
+}
 
 async function reload(): Promise<void> {
   loading.value = true
@@ -37,6 +72,7 @@ async function reload(): Promise<void> {
     if (!currentId.value && families.value.length === 1) {
       selectFamily(families.value[0])
     }
+    await reloadMembers(currentId.value)
   } catch (err) {
     toast(err instanceof Error ? err.message : '加载失败')
   } finally {
@@ -118,12 +154,29 @@ async function onDissolve(family: FamilyItem): Promise<void> {
   }
 }
 
+async function onKick(member: FamilyMemberItem): Promise<void> {
+  if (!currentFamily.value) return
+  const ok = await confirm(`移除「${memberLabel(member)}」？对方将无法再访问本家庭账本。`)
+  if (!ok) return
+  try {
+    await kickFamilyMember(currentFamily.value.id, member.openid)
+    toast('已移除成员', 'success')
+    await reload()
+  } catch (err) {
+    toast(err instanceof Error ? err.message : '移除失败')
+  }
+}
+
 function copyCode(code: string): void {
   uni.setClipboardData({
     data: code,
     success: () => toast('邀请码已复制', 'success'),
   })
 }
+
+watch(currentId, (id) => {
+  void reloadMembers(id)
+})
 
 onShow(() => {
   void reload()
@@ -186,6 +239,30 @@ onShow(() => {
             @input="joinCode = inputValue($event)"
           />
           <view class="btn btn--primary fam-gate__btn" @click="onJoin">加入</view>
+        </view>
+      </view>
+
+      <view v-if="currentFamily" class="fam-section">
+        <text class="fam-section__title">当前成员</text>
+        <text class="fam-section__meta">{{ membersLoading ? '…' : `${members.length} 人` }}</text>
+      </view>
+      <view v-if="currentFamily" class="fam-members card">
+        <view v-if="membersLoading && !members.length" class="loading-tip">加载中…</view>
+        <view v-else-if="!members.length" class="empty-tip">暂无成员</view>
+        <view v-else class="fam-members__list">
+          <view v-for="member in members" :key="member.openid" class="fam-members__row">
+            <view class="fam-members__main">
+              <text class="fam-members__name">{{ memberLabel(member) }}</text>
+              <text class="fam-members__role">{{ member.role === 'admin' ? '管理员' : '成员' }}</text>
+            </view>
+            <text
+              v-if="isCurrentAdmin && member.role !== 'admin'"
+              class="fam-members__kick"
+              @click="onKick(member)"
+            >
+              移除
+            </text>
+          </view>
         </view>
       </view>
 
@@ -256,4 +333,3 @@ onShow(() => {
     </view>
   </view>
 </template>
-

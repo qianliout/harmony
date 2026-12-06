@@ -7,7 +7,6 @@ declare module '*.vue' {
 }
 
 interface ImportMetaEnv {
-  readonly VITE_MP_API_BASE?: string
   readonly VITE_MP_CLOUD_ENV?: string
 }
 

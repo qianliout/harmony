@@ -121,7 +121,7 @@ onBeforeUnmount(() => {
           <input
             class="search-box__input"
             :value="keywordInput"
-            placeholder="搜索姓名、拼音首字母"
+            placeholder="搜索姓名、备注"
             confirm-type="search"
             @input="onKeywordInput"
           />

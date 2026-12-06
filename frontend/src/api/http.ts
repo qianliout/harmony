@@ -11,7 +11,8 @@ function resolveTarget(): { baseURL: string; platform: string } {
   return { baseURL: '/api/v1', platform: 'h5' }
   // #endif
   // #ifndef H5
-  return { baseURL: import.meta.env.VITE_MP_API_BASE || 'http://127.0.0.1:8080/api/v1', platform: 'mp-weixin' }
+  // 小程序业务走云函数，不应再连本机 HTTP 后端。
+  return { baseURL: '', platform: 'mp-weixin' }
   // #endif
 }
 

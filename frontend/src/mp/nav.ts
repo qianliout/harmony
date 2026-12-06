@@ -39,7 +39,3 @@ export function inputValue(event: Event): string {
 export function queryId(query: Record<string, string | undefined> | undefined): string {
   return String(query?.id || '').trim()
 }
-
-export function queryParam(query: Record<string, string | undefined> | undefined, key: string): string {
-  return String(query?.[key] || '').trim()
-}

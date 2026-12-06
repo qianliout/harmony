@@ -524,3 +524,50 @@
   font-size: 12px;
   color: var(--c-danger);
 }
+
+.fam-members {
+  padding: var(--sp-2) 0;
+  margin-bottom: var(--sp-5);
+}
+
+.fam-members__list {
+  padding: 0 var(--sp-4);
+}
+
+.fam-members__row {
+  display: flex;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.fam-members__row:last-child {
+  border-bottom: none;
+}
+
+.fam-members__main {
+  flex: 1;
+  min-width: 0;
+}
+
+.fam-members__name {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--c-ink-1);
+}
+
+.fam-members__role {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--c-ink-3);
+}
+
+.fam-members__kick {
+  flex-shrink: 0;
+  margin-left: var(--sp-3);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-danger);
+}
