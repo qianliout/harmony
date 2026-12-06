@@ -1,12 +1,10 @@
 import uni from '@dcloudio/vite-plugin-uni'
 import fs from 'fs-extra'
 import path from 'path'
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig } from 'vite'
 
-// H5 开发服务器把 /api 代理到本机后端（REST 前缀 /api/v1），目标地址可用 VITE_PROXY_TARGET 覆盖。
 // 小程序云开发：见 src/mp/cloud.ts 与 cloudfunctions/。
-export default defineConfig(({ mode }) => {
-  const env = loadEnv(mode, process.cwd())
+export default defineConfig(() => {
   const plugins = [uni()]
 
   if (process.env.UNI_PLATFORM === 'mp-weixin') {
@@ -22,16 +20,5 @@ export default defineConfig(({ mode }) => {
     })
   }
 
-  return {
-    plugins,
-    server: {
-      port: 5173,
-      proxy: {
-        '/api': {
-          target: env.VITE_PROXY_TARGET || 'http://127.0.0.1:8080',
-          changeOrigin: true,
-        },
-      },
-    },
-  }
+  return { plugins }
 })

@@ -1,9 +1,3 @@
-# Go 构建产物与本地数据库
-backend/bin/
-backend/*.db
-backend/*.db-shm
-backend/*.db-wal
-
 # 前端依赖与构建产物
 frontend/node_modules/
 frontend/dist/
@@ -21,22 +15,11 @@ frontend/.env.*.local
 *.swp
 *.swo
 
-# 上传的礼簿原图与 H5 交付产物
-backend/data/
-backend/web/dist/*
-!backend/web/dist/.keep
-
 # 微信开发者工具在本机生成的配置
 frontend/project.config.json
 project.config.json
 project.private.config.json
 frontend/project.private.config.json
-
-# 识别真实样张只在本机保存
-backend/test/testdata/recognize/*.jpg
-backend/test/testdata/recognize/*.png
-backend/test/testdata/recognize/*.json
-!backend/test/testdata/recognize/README.md
 
 # Playwright MCP 浏览器调试产物
 .playwright-mcp/

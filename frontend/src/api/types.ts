@@ -1,7 +1,7 @@
-// 与后端统一响应契约对齐：传输层恒为 HTTP 200，业务状态在 code，成功为 200。
-// 字段名与后端响应一一对应，金额单位为分，时间戳为毫秒，日期为 YYYY-MM-DD。
+// 与云函数响应契约对齐：业务状态在 code，成功为 200。
+// 字段名与云函数返回一一对应，金额单位为分，时间戳为毫秒，日期为 YYYY-MM-DD。
 
-/** 后端统一响应体。 */
+/** 云函数统一响应体。 */
 export interface ApiResponse<T> {
   code: number
   msg: string
@@ -21,7 +21,7 @@ export interface Page<T> {
 
 export type Direction = 'in' | 'out'
 
-/** 实体 ID：H5 后端为数字，小程序云开发为字符串。 */
+/** 实体 ID：云数据库 `_id` 为字符串；兼容历史 number。 */
 export type EntityId = string | number
 
 /** 亲友：姓名在家庭内唯一；备注仅补充，displayName 形如「张三 · 村东」。 */

@@ -1,4 +1,4 @@
-/** 小程序导航与轻提示；H5 桌面壳继续用 web/nav。 */
+/** 小程序导航与轻提示。 */
 
 export function go(url: string, mode: 'navigate' | 'redirect' | 'reLaunch' = 'navigate'): void {
   if (mode === 'redirect') {

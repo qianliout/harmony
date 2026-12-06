@@ -3,16 +3,6 @@
     "autoscan": true
   },
   "pages": [
-    // #ifdef H5
-    {
-      "path": "pages/web/index",
-      "style": {
-        "navigationStyle": "custom",
-        "navigationBarTitleText": "总账"
-      }
-    }
-    // #endif
-    // #ifndef H5
     {
       "path": "pages/family/index",
       "style": {
@@ -37,21 +27,8 @@
         "navigationBarTitleText": "礼簿"
       }
     }
-    // #endif
   ],
   "subPackages": [
-    // #ifdef H5
-    {
-      "root": "sub-web",
-      "pages": [
-        { "path": "people", "style": { "navigationStyle": "custom", "navigationBarTitleText": "亲友" } },
-        { "path": "person", "style": { "navigationStyle": "custom", "navigationBarTitleText": "亲友详情" } },
-        { "path": "books", "style": { "navigationStyle": "custom", "navigationBarTitleText": "礼簿" } },
-        { "path": "book", "style": { "navigationStyle": "custom", "navigationBarTitleText": "礼簿详情" } }
-      ]
-    }
-    // #endif
-    // #ifndef H5
     {
       "root": "sub-person",
       "pages": [
@@ -72,9 +49,7 @@
         { "path": "form", "style": { "navigationBarTitleText": "记一笔" } }
       ]
     }
-    // #endif
   ],
-  // #ifndef H5
   "tabBar": {
     "color": "#968B83",
     "selectedColor": "#C8372D",
@@ -107,14 +82,8 @@
       }
     ]
   },
-  // #endif
   "globalStyle": {
-    // #ifdef H5
-    "navigationStyle": "custom",
-    // #endif
-    // #ifndef H5
     "navigationStyle": "default",
-    // #endif
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "人情往来账本",
     "navigationBarBackgroundColor": "#F6F2EC",
