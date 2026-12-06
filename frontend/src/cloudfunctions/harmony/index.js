@@ -5,6 +5,7 @@ const cloud = require('wx-server-sdk')
 cloud.init({ env: cloud.DYNAMIC_CURRENT_ENV })
 const db = cloud.database()
 const _ = db.command
+const $ = _.aggregate
 
 const COL = {
   family: 'family',
@@ -22,6 +23,65 @@ const CATEGORY_LABEL = {
 
 function ok(data, totalItems = 0) {
   return { code: 200, msg: 'success', err: '', data, totalItems, itemsPerPage: 0, startIndex: 0, custom: null }
+}
+
+function paged(result) {
+  return { ...ok(result.items, result.total), custom: { nextCursor: result.nextCursor } }
+}
+
+function keywordPattern(keyword) {
+  const text = String(keyword || '').trim()
+  if (!text) return null
+  return db.RegExp({ regexp: text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), options: 'i' })
+}
+
+function lookup(pipeline, from, localField, as) {
+  return pipeline
+    .lookup({ from, localField, foreignField: '_id', as })
+    .unwind({ path: '$' + as, preserveNullAndEmptyArrays: true })
+}
+
+function afterCursor(pipeline, timeField, cursor) {
+  if (!cursor) return pipeline
+  const sameTime = { [timeField]: cursor.time, _id: _.lt(cursor.id) }
+  if (cursor.time === null) return pipeline.match(sameTime)
+  return pipeline.match(_.or([{ [timeField]: _.lt(cursor.time) }, { [timeField]: null }, sameTime]))
+}
+
+function cursorFrom(doc, timeField) {
+  return { time: doc[timeField] ?? null, id: doc._id }
+}
+
+async function readPage(query, params, enrich = (pipeline) => pipeline) {
+  const size = Math.min(100, Math.max(1, Math.floor(Number(params.pageSize) || 20)))
+  const cursor = params.cursor
+  const hasCursor = cursor && typeof cursor.id === 'string' && (cursor.time === null || Number.isFinite(cursor.time))
+  let pipeline = afterCursor(query(), 'createdAt', hasCursor ? cursor : null).sort({ createdAt: -1, _id: -1 })
+  if (!hasCursor) {
+    const offset = (Math.max(1, Math.floor(Number(params.page) || 1)) - 1) * size
+    if (Number.isSafeInteger(offset) && offset > 0) pipeline = pipeline.skip(offset)
+  }
+  const [{ list }, count] = await Promise.all([
+    enrich(pipeline.limit(size + 1)).end(),
+    query().count('total').end(),
+  ])
+  const items = list.slice(0, size)
+  const nextCursor = list.length > size ? cursorFrom(items[items.length - 1], 'createdAt') : null
+  return { items, total: count.list[0]?.total || 0, nextCursor }
+}
+
+// Full-list endpoints return one response while keeping each database read bounded.
+async function readAll(query, timeField = 'createdAt', enrich = (pipeline) => pipeline) {
+  const items = []
+  const size = 50
+  let cursor = null
+  for (;;) {
+    const pipeline = afterCursor(query(), timeField, cursor).sort({ [timeField]: -1, _id: -1 }).limit(size)
+    const { list } = await enrich(pipeline).end()
+    items.push(...list)
+    if (list.length < size) return items
+    cursor = cursorFrom(list[list.length - 1], timeField)
+  }
 }
 
 function fail(code, msg, custom = null) {
@@ -86,9 +146,9 @@ async function loadOwnedDoc(collection, id, familyId, notFoundMsg) {
 }
 
 async function listMyFamilies(openid) {
-  const members = await db.collection(COL.member).where({ openid }).limit(100).get()
+  const members = await readAll(() => db.collection(COL.member).aggregate().match({ openid }), 'joinedAt')
   const items = []
-  for (const m of members.data) {
+  for (const m of members) {
     const fam = await db.collection(COL.family).doc(m.familyId).get()
     if (!fam.data) continue
     const countRes = await db.collection(COL.member).where({ familyId: m.familyId }).count()
@@ -217,8 +277,7 @@ async function kickMember(openid, familyId, targetOpenid) {
 
 async function listMembers(openid, familyId) {
   await requireMember(familyId, openid)
-  const res = await db.collection(COL.member).where({ familyId }).limit(100).get()
-  const rows = res.data.slice().sort((a, b) => (b.joinedAt || 0) - (a.joinedAt || 0))
+  const rows = await readAll(() => db.collection(COL.member).aggregate().match({ familyId }), 'joinedAt')
   return rows.map((m) => ({
     openid: m.openid,
     role: m.role,
@@ -276,58 +335,35 @@ function mapRecord(doc, personDoc, bookDoc) {
   }
 }
 
-async function personStats(familyId, personId) {
-  const res = await db.collection(COL.record).where({ familyId, personId }).limit(1000).get()
-  let inCent = 0
-  let outCent = 0
-  let lastOn = ''
-  for (const row of res.data) {
-    if (row.direction === 'in') inCent += row.amountCent || 0
-    else outCent += row.amountCent || 0
-    if ((row.occurredOn || '') > lastOn) lastOn = row.occurredOn || ''
-  }
-  return { inCent, outCent, recordCount: res.data.length, lastOn }
+async function aggregateRecordStats(pipeline) {
+  const { list } = await pipeline.group({
+    _id: null,
+    inCent: $.sum($.cond({ if: $.eq(['$direction', 'in']), then: '$amountCent', else: 0 })),
+    outCent: $.sum($.cond({ if: $.eq(['$direction', 'in']), then: 0, else: '$amountCent' })),
+    recordCount: $.sum(1),
+    lastOn: $.max('$occurredOn'),
+  }).end()
+  return list[0] || { inCent: 0, outCent: 0, recordCount: 0, lastOn: '' }
 }
 
-async function bookStats(familyId, bookId) {
-  const res = await db
-    .collection(COL.record)
-    .where({ familyId, bookId, direction: 'in' })
-    .limit(1000)
-    .get()
-  let inCent = 0
-  for (const row of res.data) inCent += row.amountCent || 0
-  return { inCent, recordCount: res.data.length }
+function personStats(familyId, personId) {
+  return aggregateRecordStats(db.collection(COL.record).aggregate().match({ familyId, personId }))
 }
 
-async function listPersons(openid, familyId, keyword, page, pageSize) {
+function bookStats(familyId, bookId) {
+  return aggregateRecordStats(db.collection(COL.record).aggregate().match({ familyId, bookId, direction: 'in' }))
+}
+
+async function listPersons(openid, familyId, params) {
   await requireMember(familyId, openid)
-  const size = Math.min(Math.max(pageSize || 50, 1), 100)
-  const current = Math.max(page || 1, 1)
-  const res = await db.collection(COL.person).where({ familyId }).limit(1000).get()
-  let rows = res.data
-  const q = String(keyword || '')
-    .trim()
-    .toLowerCase()
-  if (q) {
-    rows = rows.filter(
-      (p) =>
-        String(p.name || '')
-          .toLowerCase()
-          .includes(q) ||
-        String(p.remark || '')
-          .toLowerCase()
-          .includes(q),
-    )
+  const regex = keywordPattern(params.keyword)
+  const query = () => {
+    const pipeline = db.collection(COL.person).aggregate().match({ familyId })
+    return regex ? pipeline.match(_.or([{ name: regex }, { remark: regex }])) : pipeline
   }
-  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-  const total = rows.length
-  const slice = rows.slice((current - 1) * size, current * size)
-  const items = []
-  for (const doc of slice) {
-    items.push(mapPerson(doc, await personStats(familyId, doc._id)))
-  }
-  return { items, total }
+  const page = await readPage(query, { pageSize: 50, ...params })
+  page.items = await Promise.all(page.items.map(async (doc) => mapPerson(doc, await personStats(familyId, doc._id))))
+  return page
 }
 
 async function getPerson(openid, familyId, id) {
@@ -377,30 +413,18 @@ async function deletePerson(openid, familyId, id) {
   return { ok: true }
 }
 
-async function listBooks(openid, familyId, keyword, category) {
+async function listBooks(openid, familyId, params) {
   await requireMember(familyId, openid)
-  const res = await db.collection(COL.book).where({ familyId }).limit(500).get()
-  let rows = res.data
-  const q = String(keyword || '')
-    .trim()
-    .toLowerCase()
-  if (q) {
-    rows = rows.filter(
-      (b) =>
-        String(b.name || '')
-          .toLowerCase()
-          .includes(q) ||
-        String(b.description || '')
-          .toLowerCase()
-          .includes(q),
-    )
+  const where = { familyId }
+  if (params.category) where.category = params.category
+  const regex = keywordPattern(params.keyword)
+  const query = () => {
+    const pipeline = db.collection(COL.book).aggregate().match(where)
+    return regex ? pipeline.match(_.or([{ name: regex }, { description: regex }])) : pipeline
   }
-  if (category) rows = rows.filter((b) => b.category === category)
-  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+  const rows = await readAll(query)
   const items = []
-  for (const doc of rows) {
-    items.push(mapBook(doc, await bookStats(familyId, doc._id)))
-  }
+  for (const doc of rows) items.push(mapBook(doc, await bookStats(familyId, doc._id)))
   return { items, total: items.length }
 }
 
@@ -449,86 +473,57 @@ async function deleteBook(openid, familyId, id) {
   return { ok: true }
 }
 
-function buildRecordWhere(familyId, filter) {
+function joinRecordNames(pipeline) {
+  return lookup(lookup(pipeline, COL.person, 'personId', 'personDoc'), COL.book, 'bookId', 'bookDoc')
+}
+
+function recordQuery(familyId, filter, regex) {
   const where = { familyId }
   if (filter.personId) where.personId = filter.personId
   if (filter.bookId) where.bookId = filter.bookId
   if (filter.direction) where.direction = filter.direction
-  return where
+  if (filter.from && filter.to) where.occurredOn = _.gte(filter.from).and(_.lte(filter.to))
+  else if (filter.from) where.occurredOn = _.gte(filter.from)
+  else if (filter.to) where.occurredOn = _.lte(filter.to)
+  const pipeline = db.collection(COL.record).aggregate().match(where)
+  if (!regex) return pipeline
+
+  const remark = $.ifNull(['$personDoc.remark', ''])
+  return joinRecordNames(pipeline)
+    .addFields({
+      searchText: $.concat([
+        $.ifNull(['$personDoc.name', '']),
+        $.cond({ if: $.eq([remark, '']), then: '', else: $.concat([' · ', remark]) }),
+        ' ',
+        $.ifNull(['$bookDoc.name', '']),
+        ' ',
+        $.ifNull(['$matter', '']),
+        ' ',
+        $.ifNull(['$note', '']),
+      ]),
+    })
+    .match({ searchText: regex })
 }
 
-async function queryFilteredRecords(familyId, filter) {
-  const where = buildRecordWhere(familyId, filter || {})
-  const res = await db.collection(COL.record).where(where).limit(1000).get()
-  let rows = res.data
-  if (filter && filter.from) rows = rows.filter((r) => (r.occurredOn || '') >= filter.from)
-  if (filter && filter.to) rows = rows.filter((r) => (r.occurredOn || '') <= filter.to)
-  const keyword = String((filter && filter.keyword) || '')
-    .trim()
-    .toLowerCase()
-  const personCache = {}
-  const bookCache = {}
-  async function loadPerson(id) {
-    if (!id) return null
-    if (!(id in personCache)) {
-      const doc = await db.collection(COL.person).doc(id).get()
-      personCache[id] = doc.data || null
-    }
-    return personCache[id]
-  }
-  async function loadBook(id) {
-    if (!id) return null
-    if (!(id in bookCache)) {
-      const doc = await db.collection(COL.book).doc(id).get()
-      bookCache[id] = doc.data || null
-    }
-    return bookCache[id]
-  }
-  if (keyword) {
-    const filtered = []
-    for (const row of rows) {
-      const person = await loadPerson(row.personId)
-      const book = row.bookId ? await loadBook(row.bookId) : null
-      const hay = [
-        person ? displayName(person.name, person.remark) : '',
-        book ? book.name : '',
-        row.matter || '',
-        row.note || '',
-      ]
-        .join(' ')
-        .toLowerCase()
-      if (hay.includes(keyword)) filtered.push(row)
-    }
-    rows = filtered
-  }
-  rows.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
-  return { rows, loadPerson, loadBook }
-}
-
-async function listRecords(openid, familyId, filter, page, pageSize) {
+async function listRecords(openid, familyId, params) {
   await requireMember(familyId, openid)
-  const size = Math.min(Math.max(pageSize || 20, 1), 100)
-  const current = Math.max(page || 1, 1)
-  const { rows, loadPerson, loadBook } = await queryFilteredRecords(familyId, filter)
-  const total = rows.length
-  const slice = rows.slice((current - 1) * size, current * size)
-  const items = []
-  for (const row of slice) {
-    items.push(mapRecord(row, await loadPerson(row.personId), row.bookId ? await loadBook(row.bookId) : null))
+  const regex = keywordPattern(params.keyword)
+  const query = () => recordQuery(familyId, params, regex)
+  const enrich = regex ? undefined : joinRecordNames
+  const toRecord = (doc) => mapRecord(doc, doc.personDoc, doc.bookDoc)
+  if (params.all === true && (params.personId || params.bookId)) {
+    const rows = await readAll(query, 'createdAt', enrich)
+    return { items: rows.map(toRecord), total: rows.length, nextCursor: null }
   }
-  return { items, total }
+  const page = await readPage(query, params, enrich)
+  page.items = page.items.map(toRecord)
+  return page
 }
 
 async function summarizeRecords(openid, familyId, filter) {
   await requireMember(familyId, openid)
-  const { rows } = await queryFilteredRecords(familyId, filter)
-  let inCent = 0
-  let outCent = 0
-  for (const row of rows) {
-    if (row.direction === 'in') inCent += row.amountCent || 0
-    else outCent += row.amountCent || 0
-  }
-  return { count: rows.length, inCent, outCent }
+  const stats = await aggregateRecordStats(recordQuery(familyId, filter, keywordPattern(filter.keyword)))
+  return { count: stats.recordCount, inCent: stats.inCent, outCent: stats.outCent }
 }
 
 async function getRecord(openid, familyId, id) {
@@ -658,10 +653,8 @@ exports.main = async (event) => {
         return ok(await listMembers(openid, familyId))
       case 'family.kick':
         return ok(await kickMember(openid, familyId, event.targetOpenid))
-      case 'person.list': {
-        const page = await listPersons(openid, familyId, event.keyword, event.page, event.pageSize)
-        return ok(page.items, page.total)
-      }
+      case 'person.list':
+        return paged(await listPersons(openid, familyId, event))
       case 'person.detail':
         return ok(await getPerson(openid, familyId, event.id))
       case 'person.create':
@@ -671,8 +664,8 @@ exports.main = async (event) => {
       case 'person.delete':
         return ok(await deletePerson(openid, familyId, event.id))
       case 'book.list': {
-        const page = await listBooks(openid, familyId, event.keyword, event.category)
-        return ok(page.items, page.total)
+        const { items, total } = await listBooks(openid, familyId, event)
+        return ok(items, total)
       }
       case 'book.detail':
         return ok(await getBook(openid, familyId, event.id))
@@ -682,10 +675,8 @@ exports.main = async (event) => {
         return ok(await saveBook(openid, familyId, event.id, event))
       case 'book.delete':
         return ok(await deleteBook(openid, familyId, event.id))
-      case 'record.list': {
-        const page = await listRecords(openid, familyId, event, event.page, event.pageSize)
-        return ok(page.items, page.total)
-      }
+      case 'record.list':
+        return paged(await listRecords(openid, familyId, event))
       case 'record.summary':
         return ok(await summarizeRecords(openid, familyId, event))
       case 'record.detail':

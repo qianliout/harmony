@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 礼簿详情：资料 + 本簿收礼记录。
-import { onLoad, onPullDownRefresh, onReachBottom, onShow } from '@dcloudio/uni-app'
+import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import { ref, watch } from 'vue'
 
 import { deleteBook, fetchBookDetail } from '@/api/book'
@@ -21,7 +21,7 @@ const error = ref('')
 const list = useMpRecordList(() => ({
   bookId: bookId.value || undefined,
   direction: 'in',
-}))
+}), 'all')
 
 async function loadBook(): Promise<void> {
   if (!bookId.value) return
@@ -82,10 +82,6 @@ onPullDownRefresh(async () => {
   await Promise.all([loadBook(), list.reload()])
   uni.stopPullDownRefresh()
 })
-
-onReachBottom(() => {
-  void list.loadMore()
-})
 </script>
 
 <template>
@@ -123,9 +119,6 @@ onReachBottom(() => {
             mode="book"
             @click="openRecord(record.id)"
           />
-          <view class="loading-tip">
-            {{ list.loadingMore.value ? '加载中…' : list.hasMore.value ? '上拉加载更多' : '没有更多了' }}
-          </view>
         </template>
       </template>
     </view>

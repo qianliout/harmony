@@ -1,9 +1,10 @@
 import { callHarmony } from '@/mp/cloud'
 import { unwrapItem, unwrapPage } from './http'
-import type { Page, PersonItem } from './types'
+import type { Page, PageCursor, PersonItem } from './types'
 
 export interface PersonListParams {
   keyword?: string
+  cursor?: PageCursor
   page?: number
   pageSize?: number
 }
@@ -18,6 +19,7 @@ export type PersonId = PersonItem['id']
 export function fetchPersons(params: PersonListParams = {}): Promise<Page<PersonItem>> {
   return callHarmony<PersonItem[]>('person.list', {
     keyword: params.keyword,
+    cursor: params.cursor,
     page: params.page ?? 1,
     pageSize: params.pageSize ?? 50,
   }).then(unwrapPage)

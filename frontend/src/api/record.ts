@@ -1,6 +1,6 @@
 import { callHarmony } from '@/mp/cloud'
 import { unwrapItem, unwrapPage } from './http'
-import type { Direction, Page, RecordItem, RecordSummary } from './types'
+import type { Direction, Page, PageCursor, RecordItem, RecordSummary } from './types'
 
 /** 总账、礼簿详情、亲友详情共用同一套筛选。 */
 export interface RecordFilter {
@@ -13,6 +13,7 @@ export interface RecordFilter {
 }
 
 export interface RecordListParams extends RecordFilter {
+  cursor?: PageCursor
   page?: number
   pageSize?: number
 }
@@ -49,6 +50,10 @@ export function fetchRecords(params: RecordListParams = {}): Promise<Page<Record
     bookId: params.bookId || undefined,
     personId: params.personId || undefined,
   }).then(unwrapPage)
+}
+
+export function fetchRelatedRecords(filter: RecordFilter): Promise<Page<RecordItem>> {
+  return callHarmony<RecordItem[]>('record.list', { ...filter, all: true }).then(unwrapPage)
 }
 
 export function fetchRecordSummary(filter: RecordFilter = {}): Promise<RecordSummary> {

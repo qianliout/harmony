@@ -132,8 +132,8 @@ onBeforeUnmount(() => {
           mode="ledger"
           @click="openRecord(record.id)"
         />
-        <view class="loading-tip">
-          {{ list.loadingMore.value ? '加载中…' : list.hasMore.value ? '上拉加载更多' : '没有更多了' }}
+        <view class="loading-tip" @click="list.loadMore">
+          {{ list.loadingMore.value ? '加载中…' : list.hasMore.value ? '上拉或点击加载更多' : '没有更多了' }}
         </view>
       </template>
     </view>

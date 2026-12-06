@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 亲友详情：资料 + 全部往来。
-import { onLoad, onReachBottom, onShow } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import { ref, watch } from 'vue'
 
 import { deletePerson, fetchPersonDetail } from '@/api/person'
@@ -18,7 +18,7 @@ const person = ref<PersonItem | null>(null)
 const loading = ref(false)
 const error = ref('')
 
-const list = useMpRecordList(() => ({ personId: personId.value || undefined }))
+const list = useMpRecordList(() => ({ personId: personId.value || undefined }), 'all')
 
 const directionOptions = [
   { value: '', label: '全部' },
@@ -84,10 +84,6 @@ onShow(() => {
   void loadPerson()
   if (personId.value) void list.reload()
 })
-
-onReachBottom(() => {
-  void list.loadMore()
-})
 </script>
 
 <template>
@@ -135,9 +131,6 @@ onReachBottom(() => {
             mode="person"
             @click="openRecord(record.id)"
           />
-          <view class="loading-tip">
-            {{ list.loadingMore.value ? '加载中…' : list.hasMore.value ? '上拉加载更多' : '没有更多了' }}
-          </view>
         </template>
       </template>
     </view>

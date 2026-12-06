@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 
-import { deleteRecord, fetchRecords, fetchRecordSummary, type RecordFilter } from '@/api/record'
-import type { Direction, RecordItem, RecordSummary } from '@/api/types'
+import { deleteRecord, fetchRecords, fetchRecordSummary, fetchRelatedRecords, type RecordFilter } from '@/api/record'
+import type { Direction, PageCursor, RecordItem, RecordSummary } from '@/api/types'
 import { confirm, toast } from '@/mp/nav'
 import { useMpUiStore } from '@/stores/mp'
 
@@ -19,11 +19,11 @@ function emptyFilter(): MpRecordFilterState {
   return { bookId: '', direction: '', from: '', to: '', keyword: '' }
 }
 
-/** 总账、礼簿详情、亲友详情共用：筛选驱动列表与合计，支持上拉加载更多。 */
-export function useMpRecordList(fixed: () => RecordFilter = () => ({})) {
+/** 总账按页读取，详情页一次读取相关往来。 */
+export function useMpRecordList(fixed: () => RecordFilter = () => ({}), mode: 'paged' | 'all' = 'paged') {
   const ui = useMpUiStore()
   const filter = reactive<MpRecordFilterState>(emptyFilter())
-  const page = ref(1)
+  const cursor = ref<PageCursor | null>(null)
   const items = ref<RecordItem[]>([])
   const total = ref(0)
   const summary = ref<RecordSummary>({ count: 0, inCent: 0, outCent: 0 })
@@ -41,7 +41,7 @@ export function useMpRecordList(fixed: () => RecordFilter = () => ({})) {
     ...fixed(),
   }))
 
-  const hasMore = computed(() => items.value.length < total.value)
+  const hasMore = computed(() => cursor.value !== null)
   const hasFilters = computed(() =>
     Boolean(filter.bookId || filter.direction || filter.from || filter.to || filter.keyword.trim()),
   )
@@ -49,16 +49,21 @@ export function useMpRecordList(fixed: () => RecordFilter = () => ({})) {
   async function reload(): Promise<void> {
     const current = ++seq
     loading.value = true
+    loadingMore.value = false
     error.value = ''
-    page.value = 1
+    cursor.value = null
+    const filterSnapshot = query.value
     try {
       const [list, sum] = await Promise.all([
-        fetchRecords({ ...query.value, page: 1, pageSize: PAGE_SIZE }),
-        fetchRecordSummary(query.value),
+        mode === 'all'
+          ? fetchRelatedRecords(filterSnapshot)
+          : fetchRecords({ ...filterSnapshot, pageSize: PAGE_SIZE }),
+        fetchRecordSummary(filterSnapshot),
       ])
       if (current !== seq) return
       items.value = list.items
       total.value = list.total
+      cursor.value = list.nextCursor
       summary.value = sum
     } catch (err) {
       if (current === seq) {
@@ -72,16 +77,16 @@ export function useMpRecordList(fixed: () => RecordFilter = () => ({})) {
   }
 
   async function loadMore(): Promise<void> {
-    if (!hasMore.value || loading.value || loadingMore.value) return
+    const next = cursor.value
+    if (!next || loading.value || loadingMore.value) return
     const current = seq
     loadingMore.value = true
     try {
-      const next = page.value + 1
-      const list = await fetchRecords({ ...query.value, page: next, pageSize: PAGE_SIZE })
+      const list = await fetchRecords({ ...query.value, cursor: next, pageSize: PAGE_SIZE })
       if (current !== seq) return
       items.value = items.value.concat(list.items)
       total.value = list.total
-      page.value = next
+      cursor.value = list.nextCursor
     } catch (err) {
       if (current === seq) toast(err instanceof Error ? err.message : '加载失败')
     } finally {
@@ -107,15 +112,7 @@ export function useMpRecordList(fixed: () => RecordFilter = () => ({})) {
     }
   }
 
-  watch(
-    () => ({ ...filter, ...fixed() }),
-    () => void reload(),
-    { deep: true },
-  )
-  watch(
-    () => ui.revision,
-    () => void reload(),
-  )
+  watch(filter, () => void reload())
 
   return {
     filter,

@@ -1,6 +1,6 @@
 // 云函数响应契约：业务码在 body.code，成功为 200；错误统一转成 ApiError。
 
-import type { ApiResponse, Page } from './types'
+import type { ApiResponse, Page, PageCursor } from './types'
 
 export const CODE_OK = 200
 
@@ -23,5 +23,6 @@ export function unwrapItem<T>(body: ApiResponse<T>): T {
 
 /** 展开列表响应；约定列表 data 为数组，空列表为 []。 */
 export function unwrapPage<T>(body: ApiResponse<T[]>): Page<T> {
-  return { items: body.data ?? [], total: body.totalItems }
+  const nextCursor = (body.custom?.nextCursor as PageCursor | undefined) ?? null
+  return { items: body.data ?? [], total: body.totalItems, nextCursor }
 }

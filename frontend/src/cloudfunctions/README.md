@@ -22,11 +22,9 @@ VITE_MP_CLOUD_ENV=你的环境ID
 1. 右键 `cloudfunctions/harmony` → 上传并部署：云端安装依赖。
 1. 重新编译小程序：`pnpm dev:mp-weixin` 或 `pnpm build:mp-weixin`。
 
-## 集合字段（要点）
+## 集合字段
 
-- `family`：name、inviteCode、adminOpenid、createdAt、updatedAt
-- `family_member`：familyId、openid、role（admin|member）、nickname、joinedAt
-- `person` / `book` / `record`：均含 familyId；业务字段与前端类型对齐
+五个集合的字段、关联和读写流程见[数据结构](../../../docs/project/数据结构.md)。
 
 ## 体验版给家人
 

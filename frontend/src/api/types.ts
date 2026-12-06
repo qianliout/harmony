@@ -17,6 +17,12 @@ export interface ApiResponse<T> {
 export interface Page<T> {
   items: T[]
   total: number
+  nextCursor: PageCursor | null
+}
+
+export interface PageCursor {
+  time: number | null
+  id: string
 }
 
 export type Direction = 'in' | 'out'

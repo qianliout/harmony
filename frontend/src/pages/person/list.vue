@@ -4,20 +4,18 @@ import { onReachBottom, onShow } from '@dcloudio/uni-app'
 import { onBeforeUnmount, ref, watch } from 'vue'
 
 import { fetchPersons } from '@/api/person'
-import type { PersonItem } from '@/api/types'
+import type { PageCursor, PersonItem } from '@/api/types'
 import Money from '@/components/Money.vue'
 import PersonAvatar from '@/components/PersonAvatar.vue'
 import { ensureFamilySelected } from '@/mp/ensureFamily'
 import { go, inputValue, toast } from '@/mp/nav'
-import { useMpUiStore } from '@/stores/mp'
 import { relativeSince } from '@/utils/date'
 
-const ui = useMpUiStore()
 const keywordInput = ref('')
 const keyword = ref('')
 const persons = ref<PersonItem[]>([])
 const total = ref(0)
-const page = ref(1)
+const cursor = ref<PageCursor | null>(null)
 const loading = ref(false)
 const loadingMore = ref(false)
 const error = ref('')
@@ -29,20 +27,22 @@ const PAGE_SIZE = 30
 async function reload(): Promise<void> {
   const current = ++seq
   loading.value = true
+  loadingMore.value = false
   error.value = ''
-  page.value = 1
+  cursor.value = null
   try {
     const result = await fetchPersons({
       keyword: keyword.value || undefined,
-      page: 1,
       pageSize: PAGE_SIZE,
     })
     if (current !== seq) return
     persons.value = result.items
     total.value = result.total
+    cursor.value = result.nextCursor
   } catch (err) {
     if (current === seq) {
       persons.value = []
+      total.value = 0
       error.value = err instanceof Error ? err.message : '加载失败'
       toast(error.value)
     }
@@ -52,20 +52,20 @@ async function reload(): Promise<void> {
 }
 
 async function loadMore(): Promise<void> {
-  if (persons.value.length >= total.value || loading.value || loadingMore.value) return
+  const next = cursor.value
+  if (!next || loading.value || loadingMore.value) return
   const current = seq
   loadingMore.value = true
   try {
-    const next = page.value + 1
     const result = await fetchPersons({
       keyword: keyword.value || undefined,
-      page: next,
+      cursor: next,
       pageSize: PAGE_SIZE,
     })
     if (current !== seq) return
     persons.value = persons.value.concat(result.items)
     total.value = result.total
-    page.value = next
+    cursor.value = result.nextCursor
   } catch (err) {
     if (current === seq) toast(err instanceof Error ? err.message : '加载失败')
   } finally {
@@ -80,11 +80,6 @@ watch(keywordInput, (value) => {
     void reload()
   }, 250)
 })
-
-watch(
-  () => ui.revision,
-  () => void reload(),
-)
 
 function onKeywordInput(event: Event): void {
   keywordInput.value = inputValue(event)
@@ -150,8 +145,8 @@ onBeforeUnmount(() => {
           </view>
         </view>
       </view>
-      <view v-if="persons.length" class="loading-tip">
-        {{ loadingMore ? '加载中…' : persons.length < total ? '上拉加载更多' : '没有更多了' }}
+      <view v-if="persons.length" class="loading-tip" @click="loadMore">
+        {{ loadingMore ? '加载中…' : cursor ? '上拉或点击加载更多' : '没有更多了' }}
       </view>
     </view>
 
